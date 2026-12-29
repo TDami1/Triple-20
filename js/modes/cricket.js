@@ -7,6 +7,10 @@ import { getCricketMarkSVG, escapeHTML } from '../ui/visuals.js';
 
 const TARGETS = [20, 19, 18, 17, 16, 15, 25];
 
+const DEFAULT_OPTIONS = {
+  variant: 'standard'
+};
+
 function getVariantLabel(variant) {
   if (variant === 'cutthroat') return 'Cut-Throat';
   if (variant === 'nopoints') return 'Sans points';
@@ -33,9 +37,28 @@ export const cricketMode = {
   allowEarlyFinish: false,
   duration: '15–20 min',
 
-  defaultOptions: {
-    variant: 'standard'
-  },
+  defaultOptions: { ...DEFAULT_OPTIONS },
+
+  presets: [
+    {
+      id: 'cricket-std',
+      label: 'Standard',
+      sub: 'Points pour soi',
+      options: { variant: 'standard' }
+    },
+    {
+      id: 'cricket-ct',
+      label: 'Cut-Throat',
+      sub: 'Points aux autres',
+      options: { variant: 'cutthroat' }
+    },
+    {
+      id: 'cricket-np',
+      label: 'Sans points',
+      sub: 'Fermer tout',
+      options: { variant: 'nopoints' }
+    }
+  ],
 
   optionSchema: [
     {
@@ -47,7 +70,11 @@ export const cricketMode = {
         { value: 'cutthroat', label: 'Cut-Throat' },
         { value: 'nopoints', label: 'Sans points' }
       ],
-      help: 'Standard : les touches en trop te donnent des points. Cut-Throat : les points vont aux adversaires qui n’ont pas fermé (le plus bas gagne). Sans points : le premier qui ferme tout gagne.',
+      help: [
+        { value: 'standard', title: 'Standard', text: 'Les touches en trop après fermeture te rapportent des points.' },
+        { value: 'cutthroat', title: 'Cut-Throat', text: 'Les points vont aux adversaires qui n’ont pas fermé. Le plus bas score gagne.' },
+        { value: 'nopoints', title: 'Sans points', text: 'Aucun point compté : le premier qui ferme les 7 zones gagne.' }
+      ],
       helpSchema: (val) => (val === 'cutthroat' ? 'cricket_cutthroat' : 'cricket_zones')
     }
   ],
@@ -85,6 +112,11 @@ export const cricketMode = {
     return { actors, playerStats };
   },
 
+  getOptionsSummary(options) {
+    const opts = { ...DEFAULT_OPTIONS, ...(options || {}) };
+    return `Variante ${getVariantLabel(opts.variant)}`;
+  },
+
   getSubtitle(match) {
     return getVariantLabel(match.options.variant);
   },
@@ -107,7 +139,7 @@ export const cricketMode = {
       return {
         pointsAdded: 0,
         slotClass: 'is-miss',
-        slotLabel: dart.ring === 'miss' ? 'Miss' : dart.code
+        slotLabel: dart.ring === 'miss' ? 'Miss' : (dart.label || dart.code)
       };
     }
 
@@ -150,7 +182,6 @@ export const cricketMode = {
     meta.turnMarks += effectiveMarks;
     meta.turnPoints += ptsGained;
 
-    // Vérification de la victoire
     let matchWon = false;
     if (countClosed(aState) === TARGETS.length) {
       if (match.actors.length === 1 || variant === 'nopoints') {
@@ -178,7 +209,7 @@ export const cricketMode = {
     }
 
     if (effectiveMarks === 0) {
-      return { pointsAdded: 0, slotClass: 'is-miss', slotLabel: dart.code };
+      return { pointsAdded: 0, slotClass: 'is-miss', slotLabel: dart.label || dart.code };
     }
 
     let fx = null;
@@ -186,7 +217,7 @@ export const cricketMode = {
       fx = { text: `${target === 25 ? 'BULLE' : target} FERMÉ !`, variant: 'triple' };
     } else if (ptsGained > 0) {
       fx = {
-        text: variant === 'cutthroat' ? `-${ptsGained} ADV.` : `+${ptsGained}`,
+        text: variant === 'cutthroat' ? `+${ptsGained} ADV.` : `+${ptsGained}`,
         variant: mult === 3 ? 'triple' : mult === 2 ? 'double' : 'bull'
       };
     }
@@ -195,6 +226,43 @@ export const cricketMode = {
       pointsAdded: ptsGained,
       slotClass: mult === 3 ? 'is-triple' : mult === 2 ? 'is-double' : '',
       fx
+    };
+  },
+
+  getTurnSummary(match) {
+    const actor = getActiveActor(match);
+    const aState = match.modeState.actors[actor.id];
+    const meta = match.turn.meta || {};
+    const marks = Number(meta.turnMarks) || 0;
+    const pts = Number(meta.turnPoints) || 0;
+    const closedList = meta.closedList || [];
+    const closedCount = countClosed(aState);
+    const noPts = match.options.variant === 'nopoints' || match.actors.length === 1;
+    const isCT = match.options.variant === 'cutthroat';
+
+    const totalLabel = pts > 0 ? `${marks}m · +${pts}` : `${marks}m`;
+    const resultLabel = noPts ? `${closedCount}/7` : `${aState.points} pts · ${closedCount}/7`;
+    const closedNote = closedList.length > 0
+      ? `${closedList.join(', ')} fermé${closedList.length > 1 ? 's' : ''}`
+      : '';
+
+    let bannerText = 'Aucune marque';
+    if (match.turn.matchWon) {
+      bannerText = 'Victoire !';
+    } else if (marks > 0) {
+      const mWord = marks > 1 ? 'marques' : 'marque';
+      const pPart = pts > 0 ? (isCT ? ` · +${pts} adv.` : ` · +${pts}`) : '';
+      const cPart = closedNote ? ` · ${closedNote}` : '';
+      bannerText = `${marks} ${mWord}${pPart}${cPart}`;
+    }
+
+    return {
+      totalLabel,
+      resultLabel,
+      bannerText,
+      bannerVariant: match.turn.matchWon ? 'win' : marks >= 5 ? 'big' : '',
+      buttonTag: totalLabel,
+      note: closedNote
     };
   },
 
