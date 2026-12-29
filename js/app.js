@@ -41,6 +41,7 @@ import {
   clearMatch,
   getActiveActor,
   getActivePlayer,
+  getLastTurnForActor,
   startNewMatch,
   recordDart,
   commitTurn,
@@ -83,6 +84,8 @@ import {
   getModeById
 } from './modes/registry.js';
 
+const LOUPE_HINT_KEY = 'triple20_loupe_hint_seen_v1';
+
 /* ---------- État global UI ---------- */
 let settings = loadSettings();
 let currentScreen = 'home';
@@ -96,12 +99,29 @@ let profilesUI = {
 };
 
 let wakeLockSentinel = null;
-let gameShell = null; // Références DOM persistantes de l'écran de jeu
+let gameShell = null;
 
 const SCREENS = ['home', 'modes', 'setup', 'game', 'profiles', 'settings'];
 
 function getScreenEl(name) {
   return document.getElementById(`screen-${name}`);
+}
+
+function hasSeenLoupeHint() {
+  try {
+    return window.localStorage.getItem(LOUPE_HINT_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function markLoupeHintSeen() {
+  try {
+    window.localStorage.setItem(LOUPE_HINT_KEY, '1');
+  } catch { /* ignoré */ }
+  if (gameShell?.loupeHintEl) {
+    gameShell.loupeHintEl.classList.add('is-hidden');
+  }
 }
 
 /* ---------- Thèmes, Audio & Wake Lock ---------- */
@@ -698,6 +718,8 @@ function mountGameShell() {
       `</header>` +
       `<section class="game-hud" id="g-hud" aria-label="Scores"></section>` +
       `<main class="game-stage" id="g-stage">` +
+        `<div class="loupe-hint${hasSeenLoupeHint() ? ' is-hidden' : ''}" id="g-loupe-hint">Maintiens pour zoomer</div>` +
+        `<div class="volley-banner is-hidden" id="g-banner" aria-live="polite"></div>` +
         `<div class="fx-layer" id="g-fx" aria-hidden="true"></div>` +
       `</main>` +
       `<footer class="game-dock">` +
@@ -710,17 +732,20 @@ function mountGameShell() {
         `</div>` +
         `<div class="dock-actions">` +
           `<button type="button" class="btn btn--secondary btn-undo" id="g-undo-btn" data-g-act="undo">${icon('undo', 18)} Retour</button>` +
-          `<button type="button" class="btn btn--secondary btn-next" id="g-next-btn" data-g-act="next" disabled>Joueur suivant</button>` +
+          `<button type="button" class="btn btn--secondary btn-next" id="g-next-btn" data-g-act="next" disabled>Valider</button>` +
         `</div>` +
       `</footer>` +
     `</div>`;
 
   const stage = container.querySelector('#g-stage');
+  const loupeHintEl = container.querySelector('#g-loupe-hint');
+  const bannerEl = container.querySelector('#g-banner');
   const fxLayer = container.querySelector('#g-fx');
 
   const dartboard = createDartboard({
     container: stage,
     onInteractionStart: () => stopSpeech(),
+    onLoupeUsed: markLoupeHintSeen,
     onDart: handleDartInput
   });
 
@@ -730,8 +755,7 @@ function mountGameShell() {
     onDart: handleDartInput
   });
 
-  // Garde la couche FX au-dessus de la cible et du pavé
-  stage.appendChild(fxLayer);
+  stage.append(loupeHintEl, bannerEl, fxLayer);
 
   container.onclick = (e) => {
     const btn = e.target.closest('[data-g-act]');
@@ -753,6 +777,8 @@ function mountGameShell() {
     finishBtn: container.querySelector('#g-finish-btn'),
     muteBtn: container.querySelector('#g-mute-btn'),
     hudEl: container.querySelector('#g-hud'),
+    loupeHintEl,
+    bannerEl,
     fxLayer,
     slots: [
       container.querySelector('#g-slot-0'),
@@ -792,9 +818,13 @@ function triggerFx(fx) {
   const badge = document.createElement('div');
   badge.className = `fx-pop${fx.variant ? ` fx-pop--${fx.variant}` : ''}`;
   badge.textContent = fx.text;
-  // Force un reflow pour repartir proprement sur un enchaînement rapide
   void layer.offsetWidth;
   layer.appendChild(badge);
+}
+
+function formatSlotDisplay(lbl) {
+  const s = String(lbl || '•');
+  return /^S\d+$/.test(s) ? s.slice(1) : s;
 }
 
 function renderGame() {
@@ -819,11 +849,15 @@ function renderGame() {
 
   // HUD des scores
   const activeDisplay = mode.getActorDisplay(match, activeActor) || { score: '—', meta: '' };
+  const lastTurn = getLastTurnForActor(activeActor.id, match);
   const metaParts = [];
   if (activeActor.isTeam) {
     metaParts.push(`${activePlayer.emoji} ${activePlayer.name}`);
   }
   if (activeDisplay.meta) metaParts.push(activeDisplay.meta);
+  if (lastTurn && match.modeId !== 'freePlay') {
+    metaParts.push(`Dern. ${lastTurn.totalLabel}`);
+  }
 
   const checkoutHTML = Array.isArray(activeDisplay.checkout) && activeDisplay.checkout.length > 0
     ? `<div class="checkout-bar">` +
@@ -865,7 +899,7 @@ function renderGame() {
   const extraHudHTML = typeof mode.renderExtraHud === 'function' ? (mode.renderExtraHud(match) || '') : '';
   gameShell.hudEl.innerHTML = activeCardHTML + opponentsHTML + extraHudHTML;
 
-  // Volée en cours & comptage des touches pour la surbrillance évolutive (×1, ×2, ×3)
+  // Volée en cours & surbrillance évolutive (×1, ×2, ×3)
   const darts = match.turn.darts || [];
   const hitCounts = {};
   for (const d of darts) {
@@ -884,7 +918,7 @@ function renderGame() {
       else if (d.ring === 'bull' || d.ring === 'bullseye') cls += ' is-bull';
       else if (d.ring === 'miss') cls += ' is-miss';
       slot.className = cls;
-      slot.textContent = d.slotLabel || d.label || d.code;
+      slot.textContent = formatSlotDisplay(d.slotLabel || d.label || d.code);
     } else {
       const isCurrent = !match.turn.locked && i === darts.length;
       slot.className = `dart-slot${isCurrent ? ' is-current' : ''}`;
@@ -892,16 +926,32 @@ function renderGame() {
     }
   }
 
+  const turnSummary = match.turn.locked && typeof mode.getTurnSummary === 'function'
+    ? (mode.getTurnSummary(match) || {})
+    : null;
+
   if (darts.length === 0) {
     gameShell.volleyTotalEl.textContent = '—';
+  } else if (turnSummary?.totalLabel) {
+    gameShell.volleyTotalEl.textContent = turnSummary.totalLabel;
   } else if (match.turn.bust) {
-    gameShell.volleyTotalEl.textContent = '0';
+    gameShell.volleyTotalEl.textContent = 'BUST';
   } else if (match.modeId === 'cricket') {
     const marks = Number(match.turn.meta?.turnMarks) || 0;
     const pts = Number(match.turn.meta?.turnPoints) || 0;
-    gameShell.volleyTotalEl.textContent = pts > 0 ? `+${pts}` : `${marks}m`;
+    gameShell.volleyTotalEl.textContent = pts > 0 ? `${marks}m · +${pts}` : `${marks}m`;
   } else {
     gameShell.volleyTotalEl.textContent = String(match.turn.pointsAdded || 0);
+  }
+
+  // Bandeau du total de la volée (visible tant que le tour est verrouillé)
+  if (match.turn.locked && turnSummary?.bannerText) {
+    const vCls = turnSummary.bannerVariant ? ` volley-banner--${turnSummary.bannerVariant}` : '';
+    gameShell.bannerEl.className = `volley-banner${vCls}`;
+    gameShell.bannerEl.textContent = turnSummary.bannerText;
+  } else {
+    gameShell.bannerEl.className = 'volley-banner is-hidden';
+    gameShell.bannerEl.textContent = '';
   }
 
   // Mode de saisie propre au joueur actif
@@ -913,6 +963,8 @@ function renderGame() {
   const useKeypad = activePlayer.inputMode === 'keypad';
   gameShell.dartboard.element.classList.toggle('is-hidden', useKeypad);
   gameShell.keypad.element.classList.toggle('is-hidden', !useKeypad);
+  gameShell.loupeHintEl.classList.toggle('is-hidden', useKeypad || hasSeenLoupeHint() || match.turn.locked);
+
   gameShell.swapBtn.innerHTML = icon(useKeypad ? 'target' : 'keypad', 19);
   gameShell.swapBtn.setAttribute('aria-label', useKeypad ? 'Passer à la cible interactive' : 'Passer au pavé rapide');
   gameShell.swapBtn.setAttribute('title', useKeypad ? 'Cible interactive' : 'Pavé rapide');
@@ -936,14 +988,13 @@ function renderGame() {
   nextBtn.disabled = !locked;
   nextBtn.className = `btn btn-next ${locked ? 'btn--primary is-ready' : 'btn--secondary'}`;
 
-  if (match.turn.matchWon) {
+  if (!locked) {
+    nextBtn.innerHTML = 'Valider';
+  } else if (match.turn.matchWon) {
     nextBtn.innerHTML = `${icon('trophy', 18)} Terminer`;
-  } else if (match.turn.legWon) {
-    nextBtn.innerHTML = `Manche suivante ${icon('next', 18)}`;
-  } else if (match.actors.length === 1) {
-    nextBtn.innerHTML = `Volée suivante ${icon('next', 18)}`;
   } else {
-    nextBtn.innerHTML = `Joueur suivant ${icon('next', 18)}`;
+    const tag = turnSummary?.buttonTag ? ` (${turnSummary.buttonTag})` : '';
+    nextBtn.innerHTML = `Valider${escapeHTML(tag)} ${icon('next', 18)}`;
   }
 }
 
@@ -967,15 +1018,17 @@ function handleDartInput(dart) {
   else if (dart.ring === 'double') vibrate('double');
   else vibrate('tap');
 
-  // Animation sobre pour les coups marquants (si le mode n'en a pas déjà défini une)
+  // Animation graduée pour chaque flèche (sans jamais bloquer la saisie)
   let fx = res.fx;
   if (!fx) {
     if (dart.ring === 'bullseye') fx = { text: 'BULL · 50', variant: 'bull' };
     else if (dart.ring === 'bull') fx = { text: '25', variant: 'bull' };
-    else if (dart.ring === 'triple') fx = { text: dart.code, variant: 'triple' };
-    else if (dart.ring === 'double') fx = { text: dart.code, variant: 'double' };
+    else if (dart.ring === 'triple') fx = { text: `${dart.code} · ${dart.score}`, variant: 'triple' };
+    else if (dart.ring === 'double') fx = { text: `${dart.code} · ${dart.score}`, variant: 'double' };
+    else if (dart.ring === 'miss') fx = { text: 'Miss', variant: 'miss' };
+    else fx = { text: String(dart.score), variant: 'single' };
   }
-  if (fx) triggerFx(fx);
+  triggerFx(fx);
 
   renderGame();
 }
@@ -985,7 +1038,6 @@ function handleNextTurn() {
   const mode = match ? getModeById(match.modeId) : null;
   if (!match || !mode || !match.turn.locked) return;
 
-  // Snapshot avant validation pour conserver la configuration en cas de revanche
   const matchSnapshot = {
     modeId: match.modeId,
     options: match.options,
@@ -1062,7 +1114,6 @@ function handleFinishEarly() {
     message: 'Ta session sera clôturée et ajoutée à l’historique.',
     confirmLabel: 'Terminer',
     onConfirm: () => {
-      // Sauvegarde la meilleure volée en cours si non encore validée en Jeu libre
       const activePlayer = getActivePlayer(match);
       if (activePlayer && match.modeId === 'freePlay' && match.turn.darts.length > 0) {
         const pStat = match.modeState.playerStats?.[activePlayer.id];
