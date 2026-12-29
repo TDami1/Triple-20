@@ -2,7 +2,7 @@
    TRIPLE 20 — Mode Jeu libre (sans règle ni limite)
    ========================================================================== */
 
-import { getActivePlayer } from '../core/state.js';
+import { getActiveActor, getActivePlayer } from '../core/state.js';
 
 export const freePlayMode = {
   id: 'freePlay',
@@ -17,13 +17,14 @@ export const freePlayMode = {
   duration: 'Libre',
 
   defaultOptions: {},
+  presets: [],
   optionSchema: [],
 
   rules: {
     goal: 'Enregistrer tes fléchettes librement, sans score cible ni limite de tours.',
     howTo: [
       'Entre chaque fléchette comme dans une partie normale.',
-      'Consulte ta répartition et ta carte de chaleur à tout moment via l’icône Stats en haut.',
+      'Consulte ta répartition, tes volées et ta carte de chaleur à tout moment via l’icône Stats en haut.',
       'Quand tu as fini ta session, appuie sur le drapeau en haut ou « Terminer la session » dans le menu.'
     ],
     win: 'Aucun gagnant : ce mode sert à s’échauffer, s’amuser librement ou analyser ses zones touchées.',
@@ -36,6 +37,10 @@ export const freePlayMode = {
       playerStats[pl.id] = { totalPoints: 0, bestTurn: 0 };
     }
     return { playerStats };
+  },
+
+  getOptionsSummary() {
+    return 'Aucune limite · suivi libre';
   },
 
   getSubtitle(match) {
@@ -59,6 +64,21 @@ export const freePlayMode = {
     }
 
     return { pointsAdded: dart.score };
+  },
+
+  getTurnSummary(match) {
+    const actor = getActiveActor(match);
+    const pl = match.players.find((p) => p.id === actor.playerIds[0]);
+    const totalPoints = match.modeState.playerStats[pl?.id]?.totalPoints || 0;
+    const pts = Number(match.turn.meta?.turnPoints) || 0;
+    return {
+      totalLabel: String(pts),
+      resultLabel: `→ ${totalPoints}`,
+      bannerText: pts === 180 ? 'Volée : 180 !' : `Volée : ${pts}`,
+      bannerVariant: pts >= 100 ? 'big' : '',
+      buttonTag: String(pts),
+      note: ''
+    };
   },
 
   onTurnEnd(match) {
