@@ -1,0 +1,134 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="Triple 20">
+  <defs>
+    <radialGradient id="bgGlow" cx="50%" cy="62%" r="60%">
+      <stop offset="0%" stop-color="#1f2430" />
+      <stop offset="55%" stop-color="#12151c" />
+      <stop offset="100%" stop-color="#0b0d11" />
+    </radialGradient>
+    <linearGradient id="redBed" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#f43f5e" />
+      <stop offset="100%" stop-color="#be123c" />
+    </linearGradient>
+    <linearGradient id="greenBed" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#16a34a" />
+      <stop offset="100%" stop-color="#14532d" />
+    </linearGradient>
+    <linearGradient id="blackBed" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#1c1f26" />
+      <stop offset="100%" stop-color="#0d0f14" />
+    </linearGradient>
+    <linearGradient id="creamBed" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#cfc3ac" />
+      <stop offset="100%" stop-color="#9e927c" />
+    </linearGradient>
+    <radialGradient id="impactGlow" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#ff6b81" stop-opacity="0.85" />
+      <stop offset="50%" stop-color="#e11d48" stop-opacity="0.35" />
+      <stop offset="100%" stop-color="#e11d48" stop-opacity="0" />
+    </radialGradient>
+    <linearGradient id="barrelGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#64748b" />
+      <stop offset="35%" stop-color="#f1f5f9" />
+      <stop offset="65%" stop-color="#cbd5e1" />
+      <stop offset="100%" stop-color="#334155" />
+    </linearGradient>
+    <linearGradient id="pointGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#94a3b8" />
+      <stop offset="50%" stop-color="#f8fafc" />
+      <stop offset="100%" stop-color="#475569" />
+    </linearGradient>
+    <linearGradient id="flightLeft" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#f8fafc" />
+      <stop offset="100%" stop-color="#cbd5e1" />
+    </linearGradient>
+    <linearGradient id="flightRight" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#f43f5e" />
+      <stop offset="100%" stop-color="#9f1239" />
+    </linearGradient>
+    <radialGradient id="vignette" cx="50%" cy="50%" r="55%">
+      <stop offset="68%" stop-color="#0b0d11" stop-opacity="0" />
+      <stop offset="100%" stop-color="#07080b" stop-opacity="0.72" />
+    </radialGradient>
+    <filter id="dartShadow" x="-30%" y="-30%" width="180%" height="180%">
+      <feDropShadow dx="10" dy="14" stdDeviation="8" flood-color="#000000" flood-opacity="0.6" />
+    </filter>
+    <clipPath id="boardClip">
+      <circle cx="256" cy="650" r="468" />
+    </clipPath>
+  </defs>
+
+  
+  <rect width="512" height="512" fill="url(#bgGlow)" />
+
+  
+  <circle cx="256" cy="650" r="590" fill="#101319" stroke="#232936" stroke-width="3" />
+
+  
+  <g clip-path="url(#boardClip)">
+    
+    <path d="M -38.5 286.3 A 468 468 0 0 1 150.7 194 L 180.5 556.7 A 120 120 0 0 0 180.5 556.7 Z" fill="url(#creamBed)" opacity="0.38" />
+    <path d="M -38.5 286.3 A 468 468 0 0 1 150.7 194 L 229 533.1 A 120 120 0 0 0 180.5 556.7 Z" fill="url(#creamBed)" opacity="0.36" />
+    
+    <path d="M -38.5 286.3 A 468 468 0 0 1 150.7 194 L 157 221.3 A 440 440 0 0 0 -20.9 308.1 Z" fill="url(#greenBed)" opacity="0.72" />
+    
+    <path d="M 47.1 392 A 332 332 0 0 1 181.3 326.5 L 189.8 363.5 A 294 294 0 0 0 71 421.5 Z" fill="url(#greenBed)" opacity="0.78" />
+
+    
+    <path d="M 361.3 194 A 468 468 0 0 1 550.5 286.3 L 331.5 556.7 A 120 120 0 0 0 283 533.1 Z" fill="url(#creamBed)" opacity="0.36" />
+    
+    <path d="M 361.3 194 A 468 468 0 0 1 550.5 286.3 L 532.9 308.1 A 440 440 0 0 0 355 221.3 Z" fill="url(#greenBed)" opacity="0.72" />
+    
+    <path d="M 330.7 326.5 A 332 332 0 0 1 464.9 392 L 441 421.5 A 294 294 0 0 0 322.2 363.5 Z" fill="url(#greenBed)" opacity="0.78" />
+
+    
+    <path d="M 150.7 194 A 468 468 0 0 1 361.3 194 L 283 533.1 A 120 120 0 0 0 229 533.1 Z" fill="url(#blackBed)" />
+    
+    <path d="M 150.7 194 A 468 468 0 0 1 361.3 194 L 355 221.3 A 440 440 0 0 0 157 221.3 Z" fill="url(#redBed)" />
+    
+    <path d="M 181.3 326.5 A 332 332 0 0 1 330.7 326.5 L 322.2 363.5 A 294 294 0 0 0 189.8 363.5 Z" fill="url(#redBed)" />
+
+    
+    <g fill="none" stroke="#94a3b8" stroke-width="3.5" stroke-opacity="0.75">
+      <circle cx="256" cy="650" r="468" />
+      <circle cx="256" cy="650" r="440" />
+      <circle cx="256" cy="650" r="332" />
+      <circle cx="256" cy="650" r="294" />
+      <line x1="256" y1="650" x2="150.7" y2="194" />
+      <line x1="256" y1="650" x2="361.3" y2="194" />
+    </g>
+  </g>
+
+  
+  <text x="256" y="152" text-anchor="middle" font-family="system-ui, -apple-system, &#39;Segoe UI&#39;, Roboto, sans-serif" font-size="88" font-weight="800" letter-spacing="-2" fill="#f8fafc">20</text>
+
+  
+  <rect width="512" height="512" fill="url(#vignette)" />
+
+  
+  <circle cx="256" cy="336" r="38" fill="url(#impactGlow)" />
+  <circle cx="256" cy="336" r="5" fill="#4c0519" />
+
+  
+  <g transform="translate(256, 336) rotate(42)" filter="url(#dartShadow)">
+    
+    <polygon points="0,0 -2.8,-50 2.8,-50" fill="url(#pointGrad)" />
+    
+    <path d="M -2.8 -48 C -5.5 -52 -7.8 -60 -7.8 -68 L -7.8 -124 C -7.8 -129 -5.5 -133 -3.2 -135 L 3.2 -135 C 5.5 -133 7.8 -129 7.8 -124 L 7.8 -68 C 7.8 -60 5.5 -52 2.8 -48 Z" fill="url(#barrelGrad)" />
+    
+    <g stroke="#1e293b" stroke-width="2.4" stroke-linecap="round">
+      <line x1="-7.2" y1="-72" x2="7.2" y2="-72" />
+      <line x1="-7.2" y1="-84" x2="7.2" y2="-84" />
+      <line x1="-7.2" y1="-96" x2="7.2" y2="-96" />
+      <line x1="-7.2" y1="-108" x2="7.2" y2="-108" />
+      <line x1="-7.2" y1="-120" x2="7.2" y2="-120" />
+    </g>
+    
+    <rect x="-3.2" y="-186" width="6.4" height="52" rx="2" fill="#1e2430" />
+    <rect x="-1.2" y="-186" width="1.6" height="52" fill="#475569" opacity="0.6" />
+    
+    <polygon points="0,-176 -28,-204 -24,-244 0,-252" fill="url(#flightLeft)" />
+    <polygon points="0,-176 28,-204 24,-244 0,-252" fill="url(#flightRight)" />
+    
+    <line x1="0" y1="-176" x2="0" y2="-252" stroke="#0f172a" stroke-width="2" stroke-opacity="0.45" />
+  </g>
+</svg>
