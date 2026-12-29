@@ -4,6 +4,10 @@
 
 import { getActiveActor, getActivePlayer, getActorForPlayer } from '../core/state.js';
 
+const DEFAULT_OPTIONS = {
+  rounds: 8
+};
+
 export const countUpMode = {
   id: 'countUp',
   name: 'Count-Up',
@@ -16,9 +20,28 @@ export const countUpMode = {
   allowEarlyFinish: false,
   duration: '5–10 min',
 
-  defaultOptions: {
-    rounds: 8
-  },
+  defaultOptions: { ...DEFAULT_OPTIONS },
+
+  presets: [
+    {
+      id: 'cu-6',
+      label: 'Express',
+      sub: '6 tours · 18 fl.',
+      options: { rounds: 6 }
+    },
+    {
+      id: 'cu-8',
+      label: 'Classique',
+      sub: '8 tours · 24 fl.',
+      options: { rounds: 8 }
+    },
+    {
+      id: 'cu-12',
+      label: 'Long',
+      sub: '12 tours · 36 fl.',
+      options: { rounds: 12 }
+    }
+  ],
 
   optionSchema: [
     {
@@ -32,7 +55,13 @@ export const countUpMode = {
         { value: 12, label: '12' },
         { value: 15, label: '15' }
       ],
-      help: 'Chaque joueur (ou équipe) lance ce nombre de volées de 3 fléchettes. 8 tours = 24 fléchettes.'
+      help: [
+        { value: 6, title: '6 tours', text: '18 fléchettes par joueur — idéal pour une partie express.' },
+        { value: 8, title: '8 tours', text: '24 fléchettes par joueur — le format standard.' },
+        { value: 10, title: '10 tours', text: '30 fléchettes par joueur.' },
+        { value: 12, title: '12 tours', text: '36 fléchettes par joueur.' },
+        { value: 15, title: '15 tours', text: '45 fléchettes par joueur — session longue.' }
+      ]
     }
   ],
 
@@ -57,6 +86,11 @@ export const countUpMode = {
       playerStats[pl.id] = { bestTurn: 0, totalPoints: 0 };
     }
     return { actors, playerStats };
+  },
+
+  getOptionsSummary(options) {
+    const rounds = Number(options?.rounds ?? DEFAULT_OPTIONS.rounds) || 8;
+    return `${rounds} tours · ${rounds * 3} fléchettes`;
   },
 
   getSubtitle(match) {
@@ -91,6 +125,20 @@ export const countUpMode = {
     }
 
     return { pointsAdded: dart.score };
+  },
+
+  getTurnSummary(match) {
+    const actor = getActiveActor(match);
+    const totalScore = match.modeState.actors[actor.id].score;
+    const pts = Number(match.turn.meta?.turnPoints) || 0;
+    return {
+      totalLabel: String(pts),
+      resultLabel: `→ ${totalScore}`,
+      bannerText: pts === 180 ? 'Volée : 180 !' : `Volée : ${pts}`,
+      bannerVariant: pts >= 100 ? 'big' : '',
+      buttonTag: String(pts),
+      note: ''
+    };
   },
 
   onTurnEnd(match) {
