@@ -1,0 +1,252 @@
+/* ==========================================================================
+   TRIPLE 20 — Thèmes d'interface (4) & Thèmes de cible (3)
+   ========================================================================== */
+
+/* ---------- THÈME UI : CARBONE (défaut) ---------- */
+:root,
+[data-theme="carbon"] {
+  --bg-app: #0e1014;
+  --bg-gradient: radial-gradient(circle at 50% -10%, #1d222e 0%, #0e1014 58%, #0a0c10 100%);
+  --bg-surface: #161922;
+  --bg-surface-2: #1e222e;
+  --bg-surface-3: #282d3c;
+  --bg-elevated: #202533;
+  --bg-overlay: rgba(6, 8, 12, 0.76);
+
+  --border: rgba(255, 255, 255, 0.08);
+  --border-strong: rgba(255, 255, 255, 0.16);
+
+  --text-primary: #f8fafc;
+  --text-secondary: #a1a8b8;
+  --text-muted: #6c7486;
+  --text-on-accent: #ffffff;
+
+  --accent: #f43f5e;
+  --accent-hover: #fb7185;
+  --accent-soft: rgba(244, 63, 94, 0.16);
+  --accent-glow: rgba(244, 63, 94, 0.38);
+
+  --success: #22c55e;
+  --success-soft: rgba(34, 197, 94, 0.16);
+  --warning: #f59e0b;
+  --warning-soft: rgba(245, 158, 11, 0.16);
+  --danger: #ef4444;
+  --danger-soft: rgba(239, 68, 68, 0.18);
+  --info: #38bdf8;
+  --info-soft: rgba(56, 189, 248, 0.16);
+
+  /* Surbrillances évolutives sur la cible (1, 2, 3 flèches) */
+  --hl-1: rgba(56, 189, 248, 0.45);
+  --hl-1-stroke: #38bdf8;
+  --hl-2: rgba(245, 158, 11, 0.62);
+  --hl-2-stroke: #fbbf24;
+  --hl-3: rgba(244, 63, 94, 0.78);
+  --hl-3-stroke: #fda4af;
+
+  /* Guidage visuel / Checkout */
+  --suggest-stroke: #fbbf24;
+  --suggest-fill: rgba(251, 191, 36, 0.24);
+
+  --shadow-sm: 0 2px 8px rgba(0, 0, 0, 0.28);
+  --shadow-md: 0 8px 24px rgba(0, 0, 0, 0.42);
+  --shadow-lg: 0 18px 48px rgba(0, 0, 0, 0.6);
+
+  color-scheme: dark;
+}
+
+/* ---------- THÈME UI : TOURNOI TV ---------- */
+[data-theme="tv"] {
+  --bg-app: #070d1a;
+  --bg-gradient: radial-gradient(circle at 50% 0%, #102447 0%, #070d1a 60%, #040811 100%);
+  --bg-surface: #0d1629;
+  --bg-surface-2: #14223d;
+  --bg-surface-3: #1c2f52;
+  --bg-elevated: #162645;
+  --bg-overlay: rgba(2, 6, 14, 0.8);
+
+  --border: rgba(125, 211, 252, 0.12);
+  --border-strong: rgba(125, 211, 252, 0.26);
+
+  --text-primary: #f8fbff;
+  --text-secondary: #9cb4d4;
+  --text-muted: #607899;
+  --text-on-accent: #04101f;
+
+  --accent: #38bdf8;
+  --accent-hover: #7dd3fc;
+  --accent-soft: rgba(56, 189, 248, 0.18);
+  --accent-glow: rgba(56, 189, 248, 0.42);
+
+  --success: #34d399;
+  --success-soft: rgba(52, 211, 153, 0.18);
+  --warning: #fbbf24;
+  --warning-soft: rgba(251, 191, 36, 0.18);
+  --danger: #fb7185;
+  --danger-soft: rgba(251, 113, 133, 0.18);
+  --info: #818cf8;
+  --info-soft: rgba(129, 140, 248, 0.18);
+
+  --hl-1: rgba(56, 189, 248, 0.48);
+  --hl-1-stroke: #7dd3fc;
+  --hl-2: rgba(251, 191, 36, 0.65);
+  --hl-2-stroke: #fde68a;
+  --hl-3: rgba(52, 211, 153, 0.78);
+  --hl-3-stroke: #a7f3d0;
+
+  --suggest-stroke: #fde047;
+  --suggest-fill: rgba(253, 224, 71, 0.25);
+
+  --shadow-sm: 0 2px 10px rgba(0, 0, 0, 0.35);
+  --shadow-md: 0 10px 28px rgba(0, 0, 0, 0.5);
+  --shadow-lg: 0 20px 52px rgba(0, 0, 0, 0.68);
+
+  color-scheme: dark;
+}
+
+/* ---------- THÈME UI : PUB ANGLAIS ---------- */
+[data-theme="pub"] {
+  --bg-app: #0c1913;
+  --bg-gradient: radial-gradient(circle at 50% -10%, #193427 0%, #0c1913 58%, #07110c 100%);
+  --bg-surface: #12241c;
+  --bg-surface-2: #193126;
+  --bg-surface-3: #224032;
+  --bg-elevated: #1b3428;
+  --bg-overlay: rgba(4, 11, 8, 0.78);
+
+  --border: rgba(226, 199, 146, 0.14);
+  --border-strong: rgba(226, 199, 146, 0.28);
+
+  --text-primary: #f6f0e2;
+  --text-secondary: #bfb6a0;
+  --text-muted: #7f8778;
+  --text-on-accent: #171206;
+
+  --accent: #d4a843;
+  --accent-hover: #e5be62;
+  --accent-soft: rgba(212, 168, 67, 0.2);
+  --accent-glow: rgba(212, 168, 67, 0.4);
+
+  --success: #4ade80;
+  --success-soft: rgba(74, 222, 128, 0.16);
+  --warning: #f59e0b;
+  --warning-soft: rgba(245, 158, 11, 0.18);
+  --danger: #e05252;
+  --danger-soft: rgba(224, 82, 82, 0.18);
+  --info: #60a5fa;
+  --info-soft: rgba(96, 165, 250, 0.16);
+
+  --hl-1: rgba(212, 168, 67, 0.45);
+  --hl-1-stroke: #f0cf7b;
+  --hl-2: rgba(249, 115, 22, 0.62);
+  --hl-2-stroke: #fdba74;
+  --hl-3: rgba(224, 82, 82, 0.78);
+  --hl-3-stroke: #fca5a5;
+
+  --suggest-stroke: #f6e09b;
+  --suggest-fill: rgba(246, 224, 155, 0.24);
+
+  --shadow-sm: 0 2px 8px rgba(0, 0, 0, 0.32);
+  --shadow-md: 0 8px 24px rgba(0, 0, 0, 0.46);
+  --shadow-lg: 0 18px 48px rgba(0, 0, 0, 0.62);
+
+  color-scheme: dark;
+}
+
+/* ---------- THÈME UI : CLAIR / ÉPURÉ ---------- */
+[data-theme="light"] {
+  --bg-app: #f2f4f7;
+  --bg-gradient: linear-gradient(180deg, #f8f9fb 0%, #eef1f5 100%);
+  --bg-surface: #ffffff;
+  --bg-surface-2: #f1f3f7;
+  --bg-surface-3: #e4e8ef;
+  --bg-elevated: #ffffff;
+  --bg-overlay: rgba(15, 23, 42, 0.52);
+
+  --border: rgba(15, 23, 42, 0.09);
+  --border-strong: rgba(15, 23, 42, 0.18);
+
+  --text-primary: #0f172a;
+  --text-secondary: #475569;
+  --text-muted: #7c8aa0;
+  --text-on-accent: #ffffff;
+
+  --accent: #e11d48;
+  --accent-hover: #be123c;
+  --accent-soft: rgba(225, 29, 72, 0.1);
+  --accent-glow: rgba(225, 29, 72, 0.26);
+
+  --success: #16a34a;
+  --success-soft: rgba(22, 163, 74, 0.12);
+  --warning: #d97706;
+  --warning-soft: rgba(217, 119, 6, 0.12);
+  --danger: #dc2626;
+  --danger-soft: rgba(220, 38, 38, 0.12);
+  --info: #0284c7;
+  --info-soft: rgba(2, 132, 199, 0.12);
+
+  --hl-1: rgba(2, 132, 199, 0.48);
+  --hl-1-stroke: #0284c7;
+  --hl-2: rgba(217, 119, 6, 0.62);
+  --hl-2-stroke: #f59e0b;
+  --hl-3: rgba(225, 29, 72, 0.78);
+  --hl-3-stroke: #fb7185;
+
+  --suggest-stroke: #eab308;
+  --suggest-fill: rgba(234, 179, 8, 0.28);
+
+  --shadow-sm: 0 1px 4px rgba(15, 23, 42, 0.06);
+  --shadow-md: 0 6px 20px rgba(15, 23, 42, 0.1);
+  --shadow-lg: 0 16px 40px rgba(15, 23, 42, 0.18);
+
+  color-scheme: light;
+}
+
+/* ==========================================================================
+   THÈMES DE CIBLE (indépendants du thème d'interface)
+   ========================================================================== */
+
+/* ---------- OFFICIELLE (défaut) ---------- */
+:root,
+[data-board-theme="official"] {
+  --board-ring: #101216;
+  --board-ring-border: #2a2f3a;
+  --board-number: #f1f5f9;
+  --board-wire: #b8c1cc;
+  --board-black: #17191e;
+  --board-white: #efe3c8;
+  --board-red: #d92638;
+  --board-green: #168a44;
+  --board-bull: #168a44;
+  --board-bullseye: #d92638;
+  --board-hover: rgba(255, 255, 255, 0.16);
+}
+
+/* ---------- MONOCHROME / CARBONE ---------- */
+[data-board-theme="mono"] {
+  --board-ring: #0a0c10;
+  --board-ring-border: #2c3240;
+  --board-number: #e2e8f0;
+  --board-wire: #94a3b8;
+  --board-black: #151820;
+  --board-white: #2c3342;
+  --board-red: #64748b;
+  --board-green: #475569;
+  --board-bull: #475569;
+  --board-bullseye: #f43f5e;
+  --board-hover: rgba(255, 255, 255, 0.18);
+}
+
+/* ---------- CONTRASTE ÉLEVÉ ---------- */
+[data-board-theme="high-contrast"] {
+  --board-ring: #050507;
+  --board-ring-border: #ffffff;
+  --board-number: #ffffff;
+  --board-wire: #ffffff;
+  --board-black: #0a0a0f;
+  --board-white: #ffffff;
+  --board-red: #ff1e56;
+  --board-green: #00d26a;
+  --board-bull: #00d26a;
+  --board-bullseye: #ff1e56;
+  --board-hover: rgba(250, 204, 21, 0.28);
+}

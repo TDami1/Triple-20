@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="fr" data-theme="carbon" data-board-theme="official">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#0e1014" id="meta-theme-color" />
+  <meta name="description" content="Triple 20 — Compteur de points de fléchettes traditionnel, cible interactive et statistiques par mode." />
+
+  <!-- PWA / Mobile -->
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="icon" type="image/svg+xml" href="./assets/icons/icon.svg" />
+  <link rel="apple-touch-icon" href="./assets/icons/icon.svg" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Triple 20" />
+
+  <title>Triple 20</title>
+
+  <!-- Feuilles de style -->
+  <link rel="stylesheet" href="./css/themes.css" />
+  <link rel="stylesheet" href="./css/base.css" />
+  <link rel="stylesheet" href="./css/components.css" />
+  <link rel="stylesheet" href="./css/game.css" />
+</head>
+<body>
+  <div id="app" data-screen="home">
+    <section id="screen-home" class="screen screen--scroll is-active" aria-label="Accueil">
+      <div class="boot-splash">
+        <img src="./assets/icons/icon.svg" alt="" width="72" height="72" />
+        <span>Triple 20</span>
+      </div>
+    </section>
+
+    <section id="screen-modes" class="screen screen--scroll" aria-label="Choix du mode de jeu" hidden></section>
+    <section id="screen-setup" class="screen screen--scroll" aria-label="Paramétrage de la partie" hidden></section>
+    <section id="screen-game" class="screen screen--fixed" aria-label="Partie en cours" hidden></section>
+    <section id="screen-profiles" class="screen screen--scroll" aria-label="Profils et statistiques" hidden></section>
+    <section id="screen-settings" class="screen screen--scroll" aria-label="Paramètres" hidden></section>
+  </div>
+
+  <!-- Surcouches (menu en jeu, modales, règles, tir au centre, fin de partie, stats match) -->
+  <div id="overlay-root" aria-live="polite"></div>
+
+  <!-- Notifications discrètes non-bloquantes -->
+  <div id="toast-root" aria-live="polite" aria-atomic="true"></div>
+
+  <noscript>
+    <div style="padding:2rem;text-align:center;color:#f8fafc;background:#0e1014;font-family:sans-serif;">
+      JavaScript est nécessaire pour utiliser Triple 20.
+    </div>
+  </noscript>
+
+  <script type="module" src="./js/app.js"></script>
+</body>
+</html>
