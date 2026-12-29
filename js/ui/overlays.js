@@ -122,7 +122,6 @@ export function showToast(message, type = 'info', duration = 2200) {
   toast.textContent = message;
   root.appendChild(toast);
 
-  // Limite à 2 toasts visibles simultanément
   while (root.children.length > 2) {
     root.removeChild(root.firstElementChild);
   }
@@ -302,7 +301,7 @@ export function openGameDrawer({
       `</div>` +
       `<div class="drawer__body">` +
         `<button type="button" class="drawer__item" data-act="resume">${icon('play')} Reprendre la partie</button>` +
-        `<button type="button" class="drawer__item" data-act="stats">${icon('stats')} Statistiques & heatmap</button>` +
+        `<button type="button" class="drawer__item" data-act="stats">${icon('stats')} Statistiques, volées & heatmap</button>` +
         `<button type="button" class="drawer__item" data-act="rules">${icon('book')} Règles du mode</button>` +
         `<div class="drawer__sep"></div>` +
         `<button type="button" class="drawer__item" data-act="settings">${icon('settings')} Paramètres rapides</button>` +
@@ -334,7 +333,6 @@ export function openGameDrawer({
     else if (act === 'quit') onQuit?.();
   });
 
-  // Note : settings disponible pour extension éventuelle
   void settings;
   pushOverlay({ id, element: backdrop, dismissible: true });
 }
@@ -532,7 +530,19 @@ export function openBullOffModal({
   pushOverlay({ id, element: backdrop, dismissible: true });
 }
 
-/* ---------- Contenu Stats & Heatmap d'un match ---------- */
+/* ---------- Contenu Stats, Heatmap & Historique des volées ---------- */
+function buildPlayerFilterTabs(players, activeId, attrName) {
+  if (!players || players.length <= 1) return '';
+  return (
+    `<div class="tabs" style="margin-bottom:8px;">` +
+      `<button type="button" class="tab${activeId === 'ALL' ? ' is-active' : ''}" ${attrName}="ALL">Tous</button>` +
+      players.map((p) =>
+        `<button type="button" class="tab${activeId === p.id ? ' is-active' : ''}" ${attrName}="${escapeHTML(p.id)}">${escapeHTML(p.emoji)} ${escapeHTML(p.name)}</button>`
+      ).join('') +
+    `</div>`
+  );
+}
+
 function buildMatchStatsContent(summary, mode, selectedPlayerId) {
   const players = summary.players || [];
   const multi = players.length > 1;
@@ -558,22 +568,117 @@ function buildMatchStatsContent(summary, mode, selectedPlayerId) {
     }
   }
 
-  const tabsHTML = multi
-    ? `<div class="tabs" style="margin-bottom:8px;">` +
-        `<button type="button" class="tab${activeId === 'ALL' ? ' is-active' : ''}" data-stat-player="ALL">Tous</button>` +
-        players.map((p) =>
-          `<button type="button" class="tab${activeId === p.id ? ' is-active' : ''}" data-stat-player="${escapeHTML(p.id)}">${escapeHTML(p.emoji)} ${escapeHTML(p.name)}</button>`
-        ).join('') +
-      `</div>`
-    : '';
-
   return (
     `<div class="stack-md">` +
-      tabsHTML +
+      buildPlayerFilterTabs(players, activeId, 'data-stat-player') +
       headerMeta +
       statsCards +
       `<div class="stack-xs"><div class="section-title" style="margin-bottom:2px;">Répartition des zones</div>${renderDistributionHTML(hits)}</div>` +
       `<div class="stack-xs"><div class="section-title" style="margin-bottom:2px;">Carte de chaleur</div>${renderHeatmapBlockHTML(hits)}</div>` +
+    `</div>`
+  );
+}
+
+function formatTurnDartLabel(d) {
+  const lbl = String(d?.label || d?.code || '•');
+  return /^S\d+$/.test(lbl) ? lbl.slice(1) : lbl;
+}
+
+function getTurnDartClass(d) {
+  if (!d) return 'turn-dart is-empty';
+  let cls = 'turn-dart';
+  if (d.slotClass) {
+    if (d.slotClass.includes('is-bust')) return 'turn-dart is-bust';
+    if (d.slotClass.includes('is-miss')) return 'turn-dart is-miss';
+    if (d.slotClass.includes('is-triple')) return 'turn-dart is-triple';
+    if (d.slotClass.includes('is-double')) return 'turn-dart is-double';
+  }
+  if (d.ring === 'double') cls += ' is-double';
+  else if (d.ring === 'triple') cls += ' is-triple';
+  else if (d.ring === 'bull' || d.ring === 'bullseye') cls += ' is-bull';
+  else if (d.ring === 'miss') cls += ' is-miss';
+  return cls;
+}
+
+function buildTurnsHistoryContent(summary, selectedPlayerId, { reverse = false } = {}) {
+  const players = summary.players || [];
+  const multi = players.length > 1;
+  const activeId = selectedPlayerId || (multi ? 'ALL' : players[0]?.id);
+  const allTurns = Array.isArray(summary.turnHistory) ? summary.turnHistory : [];
+
+  const filtered = activeId === 'ALL'
+    ? allTurns
+    : allTurns.filter((t) => t.playerId === activeId);
+
+  const tabsHTML = buildPlayerFilterTabs(players, activeId, 'data-turn-player');
+
+  if (filtered.length === 0) {
+    return (
+      `<div class="stack-sm">` +
+        tabsHTML +
+        `<div class="empty-state text-sm">Aucune volée validée pour le moment.<br/><span class="text-xs text-faint">Chaque volée apparaîtra ici dès que tu cliques sur Valider.</span></div>` +
+      `</div>`
+    );
+  }
+
+  const ordered = reverse ? [...filtered].reverse() : filtered;
+  const hasMultipleLegs = new Set(allTurns.map((t) => `${t.set || 1}:${t.leg || 1}`)).size > 1;
+  const hasMultipleSets = new Set(allTurns.map((t) => t.set || 1)).size > 1;
+
+  let lastLegKey = null;
+  const rowsHTML = ordered.map((t) => {
+    let sepHTML = '';
+    if (hasMultipleLegs) {
+      const legKey = `${t.set || 1}:${t.leg || 1}`;
+      if (legKey !== lastLegKey) {
+        lastLegKey = legKey;
+        const label = hasMultipleSets
+          ? `Set ${t.set || 1} · Manche ${t.leg || 1}`
+          : `Manche ${t.leg || 1}`;
+        sepHTML = `<div class="turn-leg-sep">${label}</div>`;
+      }
+    }
+
+    const darts = Array.isArray(t.darts) ? t.darts : [];
+    const dartsHTML = [0, 1, 2].map((i) => {
+      const d = darts[i];
+      if (!d) return `<span class="turn-dart is-empty">—</span>`;
+      return `<span class="${getTurnDartClass(d)} tabular">${escapeHTML(formatTurnDartLabel(d))}</span>`;
+    }).join('');
+
+    const playerHeader = multi && activeId === 'ALL'
+      ? `<div class="turn-row__player">` +
+          `<span class="turn-row__dot" style="background:${escapeHTML(t.playerColor || t.actorColor || 'var(--accent)')};"></span>` +
+          `<span class="truncate">${escapeHTML(t.playerName || t.actorName || '')}</span>` +
+        `</div>`
+      : '';
+
+    const resultParts = [t.resultLabel];
+    if (t.note && t.note !== 'Bust' && !String(t.resultLabel || '').includes(t.note)) {
+      resultParts.push(t.note);
+    }
+    const resultText = resultParts.filter(Boolean).join(' · ');
+
+    return (
+      sepHTML +
+      `<div class="turn-row">` +
+        `<div class="turn-row__round tabular">T${t.round || 1}</div>` +
+        `<div class="turn-row__main">` +
+          playerHeader +
+          `<div class="turn-row__darts">${dartsHTML}</div>` +
+        `</div>` +
+        `<div class="turn-row__right tabular">` +
+          `<div class="turn-row__total${t.bust ? ' is-bust' : ''}">${escapeHTML(t.totalLabel)}</div>` +
+          (resultText ? `<div class="turn-row__result">${escapeHTML(resultText)}</div>` : '') +
+        `</div>` +
+      `</div>`
+    );
+  }).join('');
+
+  return (
+    `<div class="stack-sm">` +
+      tabsHTML +
+      `<div class="turns-list">${rowsHTML}</div>` +
     `</div>`
   );
 }
@@ -615,8 +720,10 @@ function buildPlayerMatchStatBoxes(modeId, pl, mode) {
 export function openMatchStatsModal({ summary, mode = null, title = 'Statistiques du match', isLive = false }) {
   if (!summary) return;
   const id = 'match-stats';
-  let activeTab = isLive ? 'stats' : 'ranking';
-  let selectedPlayerId = summary.players?.length === 1 ? summary.players[0].id : 'ALL';
+  let activeTab = isLive ? 'stats' : 'ranking'; // 'ranking' | 'turns' | 'stats'
+  const defaultPlayer = summary.players?.length === 1 ? summary.players[0].id : 'ALL';
+  let selectedStatPlayer = defaultPlayer;
+  let selectedTurnPlayer = defaultPlayer;
 
   const backdrop = createModalBackdrop({
     title,
@@ -634,16 +741,27 @@ export function openMatchStatsModal({ summary, mode = null, title = 'Statistique
     if (!isLive && summary.durationMs) metaParts.push(formatDuration(summary.durationMs));
     const metaLine = metaParts.filter(Boolean).join(' · ');
 
+    const turnsCount = Array.isArray(summary.turnHistory) ? summary.turnHistory.length : 0;
+    const turnsLabel = turnsCount > 0 ? `Volées (${turnsCount})` : 'Volées';
+
+    let content = '';
+    if (activeTab === 'ranking') {
+      content = renderRankingsHTML(summary.rankings);
+    } else if (activeTab === 'turns') {
+      content = buildTurnsHistoryContent(summary, selectedTurnPlayer, { reverse: isLive });
+    } else {
+      content = buildMatchStatsContent(summary, mode, selectedStatPlayer);
+    }
+
     body.innerHTML =
       `<div class="stack-md">` +
         `<div class="text-xs text-muted">${escapeHTML(metaLine)}${summary.recordStats === false ? ' · <span class="pill">Hors-stats</span>' : ''}</div>` +
         `<div class="segmented">` +
           `<button type="button" class="segmented__btn${activeTab === 'ranking' ? ' is-active' : ''}" data-mtab="ranking">${isLive ? 'Classement' : 'Podium'}</button>` +
-          `<button type="button" class="segmented__btn${activeTab === 'stats' ? ' is-active' : ''}" data-mtab="stats">Stats & Heatmap</button>` +
+          `<button type="button" class="segmented__btn${activeTab === 'turns' ? ' is-active' : ''}" data-mtab="turns">${turnsLabel}</button>` +
+          `<button type="button" class="segmented__btn${activeTab === 'stats' ? ' is-active' : ''}" data-mtab="stats">Stats</button>` +
         `</div>` +
-        (activeTab === 'ranking'
-          ? renderRankingsHTML(summary.rankings)
-          : buildMatchStatsContent(summary, mode, selectedPlayerId)) +
+        content +
       `</div>`;
   }
 
@@ -656,7 +774,13 @@ export function openMatchStatsModal({ summary, mode = null, title = 'Statistique
     }
     const pBtn = e.target.closest('[data-stat-player]');
     if (pBtn) {
-      selectedPlayerId = pBtn.dataset.statPlayer;
+      selectedStatPlayer = pBtn.dataset.statPlayer;
+      render();
+      return;
+    }
+    const tBtn = e.target.closest('[data-turn-player]');
+    if (tBtn) {
+      selectedTurnPlayer = tBtn.dataset.turnPlayer;
       render();
     }
   });
@@ -673,8 +797,10 @@ export function openMatchStatsModal({ summary, mode = null, title = 'Statistique
 export function openEndMatchModal({ summary, mode = null, onHome, onRematch }) {
   if (!summary) return;
   const id = 'end-match';
-  let activeTab = 'ranking';
-  let selectedPlayerId = summary.players?.length === 1 ? summary.players[0].id : 'ALL';
+  let activeTab = 'ranking'; // 'ranking' | 'turns' | 'stats'
+  const defaultPlayer = summary.players?.length === 1 ? summary.players[0].id : 'ALL';
+  let selectedStatPlayer = defaultPlayer;
+  let selectedTurnPlayer = defaultPlayer;
 
   const winners = (summary.rankings || []).filter((r) => r.isWinner);
   const isSolo = (summary.players || []).length <= 1;
@@ -701,6 +827,8 @@ export function openEndMatchModal({ summary, mode = null, onHome, onRematch }) {
 
   function render() {
     const subParts = [summary.subtitle, formatDuration(summary.durationMs)].filter(Boolean).join(' · ');
+    const turnsCount = Array.isArray(summary.turnHistory) ? summary.turnHistory.length : 0;
+    const turnsLabel = turnsCount > 0 ? `Volées (${turnsCount})` : 'Volées';
 
     const playerLines = (summary.players || []).map((p) => {
       const boxes = buildPlayerMatchStatBoxes(summary.modeId, p, mode);
@@ -716,6 +844,15 @@ export function openEndMatchModal({ summary, mode = null, onHome, onRematch }) {
       );
     }).join('');
 
+    let content = '';
+    if (activeTab === 'ranking') {
+      content = `<div class="stack-sm">${renderRankingsHTML(summary.rankings)}<div class="stack-xs" style="margin-top:4px;">${playerLines}</div></div>`;
+    } else if (activeTab === 'turns') {
+      content = buildTurnsHistoryContent(summary, selectedTurnPlayer, { reverse: false });
+    } else {
+      content = buildMatchStatsContent(summary, mode, selectedStatPlayer);
+    }
+
     body.innerHTML =
       `<div class="stack-md">` +
         `<div class="text-center stack-xs" style="padding:4px 0 2px;">` +
@@ -725,11 +862,10 @@ export function openEndMatchModal({ summary, mode = null, onHome, onRematch }) {
         `</div>` +
         `<div class="segmented">` +
           `<button type="button" class="segmented__btn${activeTab === 'ranking' ? ' is-active' : ''}" data-etab="ranking">Classement</button>` +
-          `<button type="button" class="segmented__btn${activeTab === 'stats' ? ' is-active' : ''}" data-etab="stats">Stats & Heatmap</button>` +
+          `<button type="button" class="segmented__btn${activeTab === 'turns' ? ' is-active' : ''}" data-etab="turns">${turnsLabel}</button>` +
+          `<button type="button" class="segmented__btn${activeTab === 'stats' ? ' is-active' : ''}" data-etab="stats">Stats</button>` +
         `</div>` +
-        (activeTab === 'ranking'
-          ? `<div class="stack-sm">${renderRankingsHTML(summary.rankings)}<div class="stack-xs" style="margin-top:4px;">${playerLines}</div></div>`
-          : buildMatchStatsContent(summary, mode, selectedPlayerId)) +
+        content +
       `</div>`;
   }
 
@@ -742,7 +878,13 @@ export function openEndMatchModal({ summary, mode = null, onHome, onRematch }) {
     }
     const pBtn = e.target.closest('[data-stat-player]');
     if (pBtn) {
-      selectedPlayerId = pBtn.dataset.statPlayer;
+      selectedStatPlayer = pBtn.dataset.statPlayer;
+      render();
+      return;
+    }
+    const tBtn = e.target.closest('[data-turn-player]');
+    if (tBtn) {
+      selectedTurnPlayer = tBtn.dataset.turnPlayer;
       render();
     }
   });
