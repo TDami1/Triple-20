@@ -1,5 +1,5 @@
 /* ==========================================================================
-   TRIPLE 20 — État de partie, Équipes, Pile Undo & Cycle de vie
+   TRIPLE 20 — État de partie, Équipes, Pile Undo & Historique des volées
    ========================================================================== */
 
 import {
@@ -13,6 +13,7 @@ import {
 export const BOARD_ORDER = [20, 1, 18, 4, 13, 6, 10, 15, 2, 17, 3, 19, 7, 16, 8, 11, 14, 9, 12, 5];
 
 const MAX_MEMORY_UNDO = 400;
+const MAX_TURN_HISTORY = 250;
 
 let currentMatch = null;
 let undoStack = [];
@@ -52,7 +53,7 @@ export function createDart(sector, multiplier, ring = null) {
     ring: ring || defaultRing,
     score: clampedSec * clampedMult,
     code,
-    label: code
+    label: clampedMult === 1 ? String(clampedSec) : code
   };
 }
 
@@ -78,6 +79,9 @@ export function canUndo() {
 export function restoreMatch(savedBundle) {
   if (!savedBundle || !savedBundle.match) return null;
   currentMatch = deepClone(savedBundle.match);
+  if (!Array.isArray(currentMatch.turnHistory)) {
+    currentMatch.turnHistory = [];
+  }
   undoStack = Array.isArray(savedBundle.undoStack) ? deepClone(savedBundle.undoStack) : [];
   return currentMatch;
 }
@@ -123,11 +127,74 @@ export function getActorForPlayer(playerId, match = currentMatch) {
   return match.actors.find((a) => a.playerIds.includes(playerId)) || null;
 }
 
+export function getLastTurnForActor(actorId, match = currentMatch) {
+  if (!match || !Array.isArray(match.turnHistory) || match.turnHistory.length === 0) return null;
+  const curLeg = match.modeState?.legNumber;
+  const curSet = match.modeState?.setNumber;
+  for (let i = match.turnHistory.length - 1; i >= 0; i--) {
+    const t = match.turnHistory[i];
+    if (t.actorId !== actorId) continue;
+    if (curLeg !== undefined && t.leg !== curLeg) continue;
+    if (curSet !== undefined && t.set !== curSet) continue;
+    return t;
+  }
+  return null;
+}
+
 function pushUndo() {
   if (!currentMatch) return;
   undoStack.push(deepClone(currentMatch));
   if (undoStack.length > MAX_MEMORY_UNDO) {
     undoStack.shift();
+  }
+}
+
+function appendTurnRecord(mode, match, activeActor, activePlayer) {
+  if (!match || !match.turn || !Array.isArray(match.turn.darts) || match.turn.darts.length === 0) return;
+  if (!Array.isArray(match.turnHistory)) match.turnHistory = [];
+
+  const summary = typeof mode?.getTurnSummary === 'function'
+    ? (mode.getTurnSummary(match) || {})
+    : {};
+
+  const afterDisplay = typeof mode?.getActorDisplay === 'function' && activeActor
+    ? mode.getActorDisplay(match, activeActor)
+    : null;
+
+  const totalLabel = summary.totalLabel !== undefined
+    ? String(summary.totalLabel)
+    : (match.turn.bust ? 'BUST' : String(match.turn.pointsAdded || 0));
+
+  const resultLabel = summary.resultLabel !== undefined
+    ? String(summary.resultLabel)
+    : (afterDisplay ? String(afterDisplay.score ?? '') : '');
+
+  match.turnHistory.push({
+    round: match.round,
+    leg: match.modeState?.legNumber || 1,
+    set: match.modeState?.setNumber || 1,
+    actorId: activeActor?.id || '',
+    actorName: activeActor?.name || '',
+    actorColor: activeActor?.color || '',
+    playerId: activePlayer?.id || '',
+    playerName: activePlayer?.name || '',
+    playerEmoji: activePlayer?.emoji || '🎯',
+    playerColor: activePlayer?.color || '',
+    darts: match.turn.darts.map((d) => ({
+      code: d.code,
+      label: d.slotLabel || d.label || d.code,
+      ring: d.ring,
+      score: d.score,
+      slotClass: d.slotClass || ''
+    })),
+    totalLabel,
+    resultLabel,
+    bust: Boolean(match.turn.bust),
+    note: summary.note || ''
+  });
+
+  if (match.turnHistory.length > MAX_TURN_HISTORY) {
+    match.turnHistory.shift();
   }
 }
 
@@ -212,6 +279,7 @@ export function startNewMatch(mode, { players, options = {}, isTeams = false, te
       pointsAdded: 0,
       meta: {}
     },
+    turnHistory: [],
     modeState: {}
   };
 
@@ -261,7 +329,6 @@ export function recordDart(mode, dart) {
   const reachedThree = currentMatch.turn.darts.length >= 3;
   currentMatch.turn.locked = Boolean(outcome.lockTurn || outcome.bust || outcome.legWon || outcome.matchWon || reachedThree);
 
-  // Son par défaut si le mode n'en précise pas
   let sound = outcome.sound;
   if (!sound) {
     if (outcome.bust) sound = 'bust';
@@ -286,7 +353,7 @@ export function recordDart(mode, dart) {
   };
 }
 
-/* ---------- Validation du tour ("Joueur suivant" / "Terminer") ---------- */
+/* ---------- Validation du tour ("Valider" / "Terminer") ---------- */
 export function commitTurn(mode) {
   if (!currentMatch || currentMatch.status !== 'playing') return null;
 
@@ -296,9 +363,11 @@ export function commitTurn(mode) {
   const activePlayer = getActivePlayer(currentMatch);
   const prevIndex = currentMatch.activeActorIndex;
 
+  // Enregistre la volée avant onTurnEnd (qui peut réinitialiser la manche suivante)
+  appendTurnRecord(mode, currentMatch, activeActor, activePlayer);
+
   const outcome = mode.onTurnEnd(currentMatch) || {};
 
-  // Texte vocal (préfixe le prénom uniquement s'il y a plusieurs joueurs)
   let speech = '';
   if (outcome.speech) {
     const multi = currentMatch.players.length > 1;
@@ -317,12 +386,10 @@ export function commitTurn(mode) {
     };
   }
 
-  // Avance le curseur interne de l'équipe qui vient de jouer
   if (activeActor && activeActor.playerIds.length > 1) {
     activeActor.cursor = (activeActor.cursor + 1) % activeActor.playerIds.length;
   }
 
-  // Passage à l'acteur suivant
   if (typeof outcome.nextActorIndex === 'number' && outcome.nextActorIndex >= 0 && outcome.nextActorIndex < currentMatch.actors.length) {
     currentMatch.activeActorIndex = outcome.nextActorIndex;
   } else {
@@ -358,6 +425,11 @@ export function commitTurn(mode) {
 /* ---------- Fin anticipée (ex. Jeu libre) ---------- */
 export function finishMatchEarly(mode) {
   if (!currentMatch) return null;
+  if (currentMatch.turn?.darts?.length > 0) {
+    const activeActor = getActiveActor(currentMatch);
+    const activePlayer = getActivePlayer(currentMatch);
+    appendTurnRecord(mode, currentMatch, activeActor, activePlayer);
+  }
   currentMatch.status = 'finished';
   currentMatch.finishedAt = Date.now();
   const summary = buildMatchSummary(mode, currentMatch);
@@ -369,6 +441,9 @@ export function finishMatchEarly(mode) {
 export function undoLastAction() {
   if (undoStack.length === 0) return null;
   currentMatch = undoStack.pop();
+  if (!Array.isArray(currentMatch.turnHistory)) {
+    currentMatch.turnHistory = [];
+  }
   persistMatch();
   return currentMatch;
 }
@@ -430,6 +505,7 @@ export function buildMatchSummary(mode, match = currentMatch) {
     finishedAt,
     durationMs: Math.max(0, finishedAt - match.startedAt),
     rankings,
-    players: playerSummaries
+    players: playerSummaries,
+    turnHistory: deepClone(Array.isArray(match.turnHistory) ? match.turnHistory : [])
   };
 }
