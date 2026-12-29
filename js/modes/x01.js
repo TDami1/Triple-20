@@ -5,6 +5,17 @@
 import { getCheckout, formatCheckoutCode } from '../core/checkout.js';
 import { getActiveActor, getActivePlayer, getActorForPlayer } from '../core/state.js';
 
+const DEFAULT_OPTIONS = {
+  startScore: 501,
+  customScore: 501,
+  outRule: 'double',
+  inRule: 'straight',
+  format: 'single',
+  legsToWin: 3,
+  setsToWin: 2,
+  legsPerSet: 3
+};
+
 function getTargetScore(options) {
   if (options?.startScore === 'custom') {
     const val = Math.round(Number(options.customScore) || 501);
@@ -23,6 +34,11 @@ function isDoubleCheckoutScore(score) {
   return score === 50 || (score >= 2 && score <= 40 && score % 2 === 0);
 }
 
+function formatCheckoutChip(code) {
+  const lbl = formatCheckoutCode(code);
+  return /^S\d+$/.test(lbl) ? lbl.slice(1) : lbl;
+}
+
 export const x01Mode = {
   id: 'x01',
   name: 'X01',
@@ -35,16 +51,28 @@ export const x01Mode = {
   allowEarlyFinish: false,
   duration: '10–15 min',
 
-  defaultOptions: {
-    startScore: 501,
-    customScore: 501,
-    outRule: 'double',
-    inRule: 'straight',
-    format: 'single',
-    legsToWin: 3,
-    setsToWin: 2,
-    legsPerSet: 3
-  },
+  defaultOptions: { ...DEFAULT_OPTIONS },
+
+  presets: [
+    {
+      id: '301-chill',
+      label: '301 Détente',
+      sub: 'Sortie libre',
+      options: { startScore: 301, outRule: 'straight', inRule: 'straight', format: 'single' }
+    },
+    {
+      id: '501-chill',
+      label: '501 Détente',
+      sub: 'Sortie libre',
+      options: { startScore: 501, outRule: 'straight', inRule: 'straight', format: 'single' }
+    },
+    {
+      id: '501-pro',
+      label: '501 Officiel',
+      sub: 'Double-Out',
+      options: { startScore: 501, outRule: 'double', inRule: 'straight', format: 'single' }
+    }
+  ],
 
   optionSchema: [
     {
@@ -57,7 +85,12 @@ export const x01Mode = {
         { value: 701, label: '701' },
         { value: 'custom', label: 'Perso' }
       ],
-      help: '301 est rapide pour s’échauffer ou à plusieurs. 501 est le format officiel de compétition.'
+      help: [
+        { value: 301, title: '301', text: 'Rapide, idéal pour s’échauffer ou jouer à plusieurs.' },
+        { value: 501, title: '501 (officiel)', text: 'Le format standard de compétition.' },
+        { value: 701, title: '701', text: 'Partie plus longue, souvent jouée en équipe.' },
+        { value: 'custom', title: 'Perso', text: 'Choisis librement un score entre 2 et 10 001.' }
+      ]
     },
     {
       key: 'customScore',
@@ -77,7 +110,11 @@ export const x01Mode = {
         { value: 'double', label: 'Double' },
         { value: 'master', label: 'Master' }
       ],
-      help: 'Libre : n’importe quelle zone pour finir. Double (officiel) : finir sur un anneau double ou la bulle 50. Master : double, triple ou bulle 50.',
+      help: [
+        { value: 'straight', title: 'Libre', text: 'N’importe quelle zone permet de finir à 0. Idéal pour débuter.' },
+        { value: 'double', title: 'Double (officiel)', text: 'La dernière flèche doit toucher un anneau double ou la bulle 50.' },
+        { value: 'master', title: 'Master', text: 'Finir sur un double, un triple ou la bulle 50.' }
+      ],
       helpSchema: (val) => (val === 'double' ? 'double_out' : val === 'master' ? 'master_out' : 'straight_out')
     },
     {
@@ -89,7 +126,11 @@ export const x01Mode = {
         { value: 'legs', label: 'Manches' },
         { value: 'sets', label: 'Sets' }
       ],
-      help: 'Joue une manche unique, le premier à X manches gagnées, ou des sets composés de plusieurs manches.'
+      help: [
+        { value: 'single', title: '1 manche', text: 'Une seule descente à 0, le premier arrivé gagne.' },
+        { value: 'legs', title: 'Manches', text: 'Le premier à remporter X manches gagne le match.' },
+        { value: 'sets', title: 'Sets', text: 'Plusieurs manches forment un set, comme en tournoi.' }
+      ]
     },
     {
       key: 'legsToWin',
@@ -136,7 +177,10 @@ export const x01Mode = {
         { value: 'straight', label: 'Libre' },
         { value: 'double', label: 'Double-In' }
       ],
-      help: 'En Double-In, tes points ne commencent à compter qu’à partir du moment où tu touches un double (ou la bulle 50).',
+      help: [
+        { value: 'straight', title: 'Libre', text: 'Tous les points comptent dès la première fléchette.' },
+        { value: 'double', title: 'Double-In', text: 'Tes points ne comptent qu’après avoir touché un double (ou la bulle 50).' }
+      ],
       helpSchema: 'double_in'
     }
   ],
@@ -146,8 +190,8 @@ export const x01Mode = {
     howTo: [
       'Chaque joueur (ou équipe) part avec le même capital de points (ex. 501).',
       'À chaque volée de 3 fléchettes, les points marqués sont soustraits du score restant.',
-      'Si tu dépasses 0 (ou que tu ne respectes pas la règle de sortie), c’est un « Bust » : ton score revient à celui du début du tour.',
-      'Dès qu’une fin est possible, Triple 20 peut t’indiquer la combinaison conseillée (checkout).'
+      'Si tu dépasses 0 ou ne respectes pas la règle de sortie, c’est un « Bust » : ton score revient à celui du début du tour.',
+      'Dès qu’une fin est possible, Triple 20 affiche la combinaison conseillée (checkout) et éclaire la zone à viser.'
     ],
     win: 'Le premier à atteindre 0 pile remporte la manche (puis le nombre de manches ou de sets choisi).',
     schema: 'x01_out'
@@ -194,6 +238,16 @@ export const x01Mode = {
     };
   },
 
+  getOptionsSummary(options) {
+    const opts = { ...DEFAULT_OPTIONS, ...(options || {}) };
+    const parts = [String(getTargetScore(opts)), getOutRuleLabel(opts.outRule)];
+    if (opts.inRule === 'double') parts.push('Double-In');
+    if (opts.format === 'legs') parts.push(`Premier à ${opts.legsToWin} m.`);
+    else if (opts.format === 'sets') parts.push(`${opts.setsToWin} sets (${opts.legsPerSet} m.)`);
+    else parts.push('1 manche');
+    return parts.join(' · ');
+  },
+
   getSubtitle(match) {
     const target = getTargetScore(match.options);
     const parts = [String(target), getOutRuleLabel(match.options.outRule)];
@@ -225,7 +279,6 @@ export const x01Mode = {
     const prevScore = aState.score;
     aState.legDarts += 1;
 
-    // Comptabilise une tentative de double (règle Double-Out standard)
     if (aState.started && outRule === 'double' && isDoubleCheckoutScore(prevScore)) {
       pStat.doubleAttempts += 1;
     }
@@ -235,10 +288,12 @@ export const x01Mode = {
       if (dart.multiplier === 2) {
         aState.started = true;
       } else {
+        const ref = dart.ring === 'bull' ? '25' : (dart.label || dart.code);
         return {
           pointsAdded: 0,
-          slotClass: 'is-miss',
-          slotLabel: dart.ring === 'miss' ? 'Miss' : `${dart.code}*`
+          slotClass: dart.ring === 'miss' ? 'is-miss' : 'is-miss is-compact',
+          slotLabel: dart.ring === 'miss' ? 'Miss' : `0 (${ref})`,
+          fx: { text: dart.ring === 'miss' ? 'Miss' : `0 (${ref})`, variant: 'miss' }
         };
       }
     }
@@ -269,7 +324,6 @@ export const x01Mode = {
     pStat.totalPoints += dart.score;
     meta.turnPoints += dart.score;
 
-    // Victoire de la manche
     if (nextScore === 0) {
       if (outRule === 'double' && dart.multiplier === 2) {
         pStat.doubleHits += 1;
@@ -315,7 +369,6 @@ export const x01Mode = {
       };
     }
 
-    // Fin de volée à 3 flèches : annonce des gros scores
     if (match.turn.darts.length === 3) {
       if (meta.turnPoints === 180) {
         return { pointsAdded: dart.score, sound: 'max180', fx: { text: '180 !', variant: 'big' } };
@@ -329,6 +382,50 @@ export const x01Mode = {
     }
 
     return { pointsAdded: dart.score };
+  },
+
+  getTurnSummary(match) {
+    const ms = match.modeState;
+    const actor = getActiveActor(match);
+    const aState = ms.actors[actor.id];
+    const meta = match.turn.meta || {};
+
+    if (match.turn.bust) {
+      return {
+        totalLabel: 'BUST',
+        resultLabel: `→ ${aState.score}`,
+        bannerText: `BUST · reste ${aState.score}`,
+        bannerVariant: 'bust',
+        buttonTag: 'BUST',
+        note: 'Bust'
+      };
+    }
+
+    if (match.turn.matchWon || match.turn.legWon) {
+      const out = Number(meta.checkoutScore ?? meta.turnPoints ?? 0);
+      const prefix = match.turn.matchWon ? 'Victoire' : ms.setJustWon ? 'Set' : 'Manche';
+      return {
+        totalLabel: String(out),
+        resultLabel: 'OUT',
+        bannerText: `${prefix} · Checkout ${out} !`,
+        bannerVariant: 'win',
+        buttonTag: String(out),
+        note: `Checkout ${out}`
+      };
+    }
+
+    const pts = Number(meta.turnPoints) || 0;
+    const waitingDouble = !aState.started;
+    return {
+      totalLabel: String(pts),
+      resultLabel: `→ ${aState.score}`,
+      bannerText: waitingDouble
+        ? 'Volée : 0 · vise un double'
+        : (pts === 180 ? 'Volée : 180 !' : `Volée : ${pts}`),
+      bannerVariant: pts >= 100 ? 'big' : '',
+      buttonTag: String(pts),
+      note: waitingDouble ? 'Double-In' : ''
+    };
   },
 
   onTurnEnd(match) {
@@ -402,7 +499,6 @@ export const x01Mode = {
     const activePlayer = getActivePlayer(match);
     const isActive = activeActor && activeActor.id === actor.id;
 
-    // Moyenne de l'acteur (ou du joueur actif)
     let pts = 0;
     let darts = 0;
     for (const pid of actor.playerIds) {
@@ -429,7 +525,7 @@ export const x01Mode = {
       const dartsLeft = 3 - match.turn.darts.length;
       const path = getCheckout(aState.score, dartsLeft, match.options.outRule);
       if (path && path.length > 0) {
-        checkout = path.map(formatCheckoutCode);
+        checkout = path.map(formatCheckoutChip);
       }
     }
 
@@ -474,7 +570,7 @@ export const x01Mode = {
         setsWon: st.setsWon,
         totalLegsWon: st.totalLegsWon,
         remaining: st.score,
-        score: st.score === 0 && match.options.format === 'single' ? '0' : String(st.score),
+        score: String(st.score),
         detail: detailParts.join(' · ')
       };
     });
