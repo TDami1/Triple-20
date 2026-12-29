@@ -752,3 +752,125 @@
     min-height: 40px;
   }
 }
+
+/* ==========================================================================
+   PATCH v1.1 — Animations graduées, bandeau total & indice de loupe
+   ========================================================================== */
+
+/* Simple : discret et rapide */
+.fx-pop--single {
+  padding: 6px 16px;
+  font-size: clamp(1rem, 4.4vw, 1.3rem);
+  border-width: 1.5px;
+  border-color: var(--border-strong);
+  color: var(--text-primary);
+  box-shadow: var(--shadow-md);
+  animation: fxPopSoft 460ms var(--ease) forwards;
+}
+
+/* Miss : très léger et rapide */
+.fx-pop--miss {
+  padding: 5px 13px;
+  font-size: clamp(0.86rem, 3.6vw, 1.02rem);
+  border-width: 1px;
+  border-color: var(--border);
+  color: var(--text-muted);
+  box-shadow: var(--shadow-sm);
+  animation: fxPopSoft 380ms var(--ease) forwards;
+}
+
+/* Double / Triple / Bulle : énergie croissante */
+.fx-pop--double {
+  padding: 8px 18px;
+  font-size: clamp(1.2rem, 5.2vw, 1.65rem);
+  animation-duration: 580ms;
+}
+
+.fx-pop--triple {
+  padding: 10px 22px;
+  font-size: clamp(1.38rem, 6vw, 1.95rem);
+  box-shadow: var(--shadow-lg), 0 0 22px color-mix(in srgb, var(--warning) 42%, transparent);
+  animation-duration: 680ms;
+}
+
+.fx-pop--bull {
+  padding: 10px 22px;
+  font-size: clamp(1.35rem, 5.8vw, 1.9rem);
+  box-shadow: var(--shadow-lg), 0 0 24px var(--accent-glow);
+  animation-duration: 700ms;
+}
+
+@keyframes fxPopSoft {
+  0% { opacity: 0; transform: scale(0.82) translateY(6px); }
+  25% { opacity: 0.95; transform: scale(1.02) translateY(0); }
+  75% { opacity: 0.92; transform: scale(1) translateY(0); }
+  100% { opacity: 0; transform: scale(0.96) translateY(-10px); }
+}
+
+/* Bandeau du total de la volée (persistant tant que la volée est verrouillée) */
+.volley-banner {
+  position: absolute;
+  left: 50%;
+  bottom: 10px;
+  transform: translateX(-50%);
+  z-index: var(--z-fx);
+  pointer-events: none;
+  padding: 7px 16px;
+  border-radius: var(--radius-full);
+  background: color-mix(in srgb, var(--bg-elevated) 94%, transparent);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  border: 1.5px solid var(--border-strong);
+  box-shadow: var(--shadow-md);
+  font-size: clamp(0.88rem, 3.6vw, 1.02rem);
+  font-weight: 900;
+  color: var(--text-primary);
+  white-space: nowrap;
+  animation: bannerIn 180ms var(--ease) forwards;
+}
+
+.volley-banner--bust {
+  border-color: var(--danger);
+  background: color-mix(in srgb, var(--danger) 20%, var(--bg-elevated));
+  color: var(--danger);
+}
+
+.volley-banner--big {
+  border-color: var(--warning);
+  background: color-mix(in srgb, var(--warning) 20%, var(--bg-elevated));
+  color: var(--warning);
+}
+
+.volley-banner--win {
+  border-color: var(--success);
+  background: color-mix(in srgb, var(--success) 20%, var(--bg-elevated));
+  color: var(--success);
+}
+
+@keyframes bannerIn {
+  from { opacity: 0; transform: translate(-50%, 10px) scale(0.95); }
+  to { opacity: 1; transform: translate(-50%, 0) scale(1); }
+}
+
+/* Micro-indice de découverte de la loupe (disparaît après la 1re utilisation) */
+.loupe-hint {
+  position: absolute;
+  left: 50%;
+  bottom: 6px;
+  transform: translateX(-50%);
+  z-index: var(--z-sticky);
+  pointer-events: none;
+  padding: 4px 12px;
+  border-radius: var(--radius-full);
+  background: color-mix(in srgb, var(--bg-app) 78%, transparent);
+  border: 1px solid var(--border);
+  font-size: 0.7rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+
+/* Libellé compact (ex. "0 (S20)" en Double-In) */
+.dart-slot.is-compact {
+  font-size: 0.76rem;
+}
