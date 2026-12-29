@@ -10,7 +10,6 @@ const SIZE = 500;
 const CX = 250;
 const CY = 250;
 
-// Rayons dans le repère 500×500 (fidèles à une cible officielle, confortables au doigt)
 const R = {
   miss: 244,
   numbers: 216,
@@ -24,7 +23,7 @@ const R = {
 
 const HOLD_DELAY_MS = 160;
 const DRAG_THRESHOLD_PX = 8;
-const LOUPE_SPAN = 128; // Largeur de la fenêtre SVG affichée dans la loupe (~3.9×)
+const LOUPE_SPAN = 128;
 
 /* ---------- Géométrie ---------- */
 function polar(r, degFromTop) {
@@ -74,7 +73,6 @@ function circlePath(r) {
   ].join(' ');
 }
 
-// Précalcul de tous les chemins et centroïdes pour un rendu instantané
 const ZONE_PATHS = new Map();
 const ZONE_CENTERS = new Map();
 const SECTOR_FULL_PATHS = new Map();
@@ -106,7 +104,6 @@ const SECTOR_FULL_PATHS = new Map();
     ZONE_PATHS.set(`T${sector}`, [pTriple]);
     ZONE_CENTERS.set(`T${sector}`, polar((R.tripleIn + R.tripleOut) / 2, mid));
 
-    // Simple = anneau interne + anneau externe (badge centré sur la grande zone externe)
     ZONE_PATHS.set(`S${sector}`, [pOuterSingle, pInnerSingle]);
     ZONE_CENTERS.set(`S${sector}`, polar((R.tripleOut + R.doubleIn) / 2, mid));
 
@@ -120,11 +117,8 @@ function getStaticBoardMarkup() {
   if (cachedStaticMarkup) return cachedStaticMarkup;
 
   const parts = [];
-
-  // Anneau extérieur noir (zone Miss)
   parts.push(`<circle class="db-zone db-zone--miss" cx="${CX}" cy="${CY}" r="${R.miss}"/>`);
 
-  // 20 secteurs
   BOARD_ORDER.forEach((sector, idx) => {
     const isEven = idx % 2 === 0;
     const singleCls = isEven ? 'db-zone--single-dark' : 'db-zone--single-light';
@@ -140,11 +134,9 @@ function getStaticBoardMarkup() {
     parts.push(`<path class="db-zone ${singleCls}" d="${annularSectorPath(R.bull, R.tripleIn, start, end)}"/>`);
   });
 
-  // Bulle externe (25) et centre (50)
   parts.push(`<circle class="db-zone db-zone--bull" cx="${CX}" cy="${CY}" r="${R.bull}"/>`);
   parts.push(`<circle class="db-zone db-zone--bullseye" cx="${CX}" cy="${CY}" r="${R.bullseye}"/>`);
 
-  // Fils métalliques (spider)
   parts.push('<g class="db-wire">');
   parts.push(`<circle cx="${CX}" cy="${CY}" r="${R.doubleOut}"/>`);
   parts.push(`<circle cx="${CX}" cy="${CY}" r="${R.doubleIn}"/>`);
@@ -160,7 +152,6 @@ function getStaticBoardMarkup() {
   }
   parts.push('</g>');
 
-  // Chiffres sur l'anneau extérieur
   parts.push('<g>');
   BOARD_ORDER.forEach((sector, idx) => {
     const pos = polar(R.numbers, idx * 18);
@@ -172,10 +163,6 @@ function getStaticBoardMarkup() {
   return cachedStaticMarkup;
 }
 
-/**
- * Convertit une coordonnée (x, y) dans le repère SVG 500×500 en objet fléchette,
- * ou null si en dehors de l'anneau extérieur noir.
- */
 export function pointToDart(x, y) {
   const dx = x - CX;
   const dy = y - CY;
@@ -193,15 +180,15 @@ export function pointToDart(x, y) {
 
   if (dist >= R.doubleIn) return createDart(sector, 2, 'double');
   if (dist >= R.tripleIn && dist <= R.tripleOut) return createDart(sector, 3, 'triple');
-  const ring = dist > R.tripleOut ? 'single' : 'single';
-  return createDart(sector, 1, ring);
+  return createDart(sector, 1, 'single');
 }
 
 function formatLoupeLabel(dart) {
   if (!dart) return 'Annuler';
-  if (dart.ring === 'miss') return 'Miss · 0';
+  if (dart.ring === 'miss') return 'Miss';
   if (dart.ring === 'bullseye') return 'BULL · 50';
-  if (dart.ring === 'bull') return '25 · Ext.';
+  if (dart.ring === 'bull') return '25';
+  if (dart.multiplier === 1) return String(dart.score);
   return `${dart.code} · ${dart.score}`;
 }
 
@@ -209,7 +196,6 @@ function buildOverlayMarkup(state = {}) {
   const { hitCounts = {}, suggested = [], territories = {}, mines = [], dimmedSectors = [] } = state;
   const parts = [];
 
-  // Secteurs atténués (ex. numéros morts au Cricket)
   for (const sec of dimmedSectors) {
     const d = SECTOR_FULL_PATHS.get(Number(sec));
     if (d) {
@@ -217,7 +203,6 @@ function buildOverlayMarkup(state = {}) {
     }
   }
 
-  // Territoires (ex. Domination)
   for (const [sec, color] of Object.entries(territories)) {
     const d = SECTOR_FULL_PATHS.get(Number(sec));
     if (d && color) {
@@ -225,7 +210,6 @@ function buildOverlayMarkup(state = {}) {
     }
   }
 
-  // Mines visibles (ex. Champ de mines)
   for (const mine of mines) {
     const num = Number(mine);
     const d = Number.isFinite(num) ? SECTOR_FULL_PATHS.get(num) : (ZONE_PATHS.get(String(mine))?.[0] || '');
@@ -234,7 +218,6 @@ function buildOverlayMarkup(state = {}) {
     }
   }
 
-  // Zones suggérées (checkout, cible à viser)
   for (const item of suggested) {
     if (item === 'ALL_DOUBLE') {
       parts.push(`<path class="db-overlay-zone is-suggested" d="${ringPath(R.doubleIn, R.doubleOut)}" fill-rule="evenodd"/>`);
@@ -263,7 +246,6 @@ function buildOverlayMarkup(state = {}) {
     }
   }
 
-  // Surbrillances évolutives de la volée en cours (×1, ×2, ×3)
   const badges = [];
   for (const [code, rawCount] of Object.entries(hitCounts)) {
     const count = Number(rawCount) || 0;
@@ -293,7 +275,7 @@ function buildOverlayMarkup(state = {}) {
 }
 
 /* ---------- Composant interactif ---------- */
-export function createDartboard({ container, onDart, onInteractionStart }) {
+export function createDartboard({ container, onDart, onInteractionStart, onLoupeUsed }) {
   const wrap = document.createElement('div');
   wrap.className = 'board-wrap';
 
@@ -308,7 +290,6 @@ export function createDartboard({ container, onDart, onInteractionStart }) {
   wrap.appendChild(svg);
   container.appendChild(wrap);
 
-  // Loupe tactile à une main (rattachée au body pour ne pas être coupée par overflow:hidden)
   const loupe = document.createElement('div');
   loupe.className = 'db-loupe';
   loupe.setAttribute('aria-hidden', 'true');
@@ -329,6 +310,7 @@ export function createDartboard({ container, onDart, onInteractionStart }) {
   let activePointerId = null;
   let holdTimer = null;
   let loupeVisible = false;
+  let loupeNotified = false;
   let startClientX = 0;
   let startClientY = 0;
   let startSvg = null;
@@ -347,7 +329,6 @@ export function createDartboard({ container, onDart, onInteractionStart }) {
     const vw = window.innerWidth || 360;
     const half = 66;
     const clampedX = Math.min(vw - half - 8, Math.max(half + 8, clientX));
-    // Si trop proche du bord haut, décale légèrement la loupe vers le bas pour rester lisible
     const topThreshold = 172;
     if (clientY < topThreshold) {
       loupe.style.transform = 'translate(-50%, 34%) scale(1)';
@@ -374,6 +355,10 @@ export function createDartboard({ container, onDart, onInteractionStart }) {
     lastLoupeCode = null;
     updateLoupe(clientX, clientY, svgPt);
     loupe.classList.add('is-visible');
+    if (!loupeNotified) {
+      loupeNotified = true;
+      onLoupeUsed?.();
+    }
   }
 
   function hideLoupe() {
@@ -393,7 +378,7 @@ export function createDartboard({ container, onDart, onInteractionStart }) {
     if (activePointerId !== null) return;
 
     const pt = clientToSvg(e.clientX, e.clientY);
-    if (!pointToDart(pt.x, pt.y)) return; // Marge vide autour ignorée
+    if (!pointToDart(pt.x, pt.y)) return;
 
     onInteractionStart?.();
 
