@@ -1332,3 +1332,269 @@
   from { opacity: 0; transform: translateY(-10px); }
   to { opacity: 1; transform: translateY(0); }
 }
+
+/* ==========================================================================
+   PATCH v1.1 — Setup allégé, aides aérées & historique des volées (bowling)
+   ========================================================================== */
+
+/* Préréglages en 1 clic */
+.preset-row {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.preset-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  padding: 10px 8px;
+  border-radius: var(--radius-md);
+  background: var(--bg-surface);
+  border: 1.5px solid var(--border);
+  text-align: center;
+  transition: transform var(--t-fast) var(--ease),
+              border-color var(--t-fast) var(--ease),
+              background-color var(--t-fast) var(--ease);
+}
+
+.preset-btn:active {
+  transform: scale(0.97);
+}
+
+.preset-btn.is-active {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.preset-btn__title {
+  font-size: 0.86rem;
+  font-weight: 800;
+  color: var(--text-primary);
+  line-height: 1.15;
+}
+
+.preset-btn.is-active .preset-btn__title {
+  color: var(--accent);
+}
+
+.preset-btn__sub {
+  font-size: 0.7rem;
+  color: var(--text-secondary);
+  font-weight: 600;
+}
+
+/* Carte règles repliable */
+.rules-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.rules-summary__line {
+  font-size: 0.9rem;
+  font-weight: 700;
+  color: var(--text-primary);
+  margin-top: 2px;
+}
+
+.rules-panel {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+}
+
+/* Bulles d'aide "i" structurées en liste */
+.option-help-box {
+  align-items: flex-start;
+  white-space: pre-line;
+}
+
+.option-help-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  flex: 1;
+  min-width: 0;
+}
+
+.option-help-item {
+  padding: 5px 8px;
+  border-radius: var(--radius-xs);
+  border-left: 2px solid transparent;
+  line-height: 1.38;
+}
+
+.option-help-item strong {
+  color: var(--text-primary);
+}
+
+.option-help-item.is-current {
+  background: var(--accent-soft);
+  border-left-color: var(--accent);
+  color: var(--text-primary);
+}
+
+/* Ligne discrète "Enregistrer dans les statistiques" */
+.setup-inline-opt {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 4px 6px;
+}
+
+/* Filtre commun Répartition + Heatmap */
+.scope-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+/* Historique des volées (façon bowling) */
+.turns-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.turn-leg-sep {
+  font-size: 0.72rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--text-muted);
+  padding: 8px 2px 2px;
+  border-bottom: 1px solid var(--border);
+}
+
+.turn-leg-sep:first-child {
+  padding-top: 0;
+}
+
+.turn-row {
+  display: grid;
+  grid-template-columns: 32px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: var(--radius-md);
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+}
+
+.turn-row__round {
+  font-size: 0.72rem;
+  font-weight: 800;
+  color: var(--text-muted);
+  text-align: center;
+}
+
+.turn-row__main {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+
+.turn-row__player {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--text-secondary);
+}
+
+.turn-row__dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.turn-row__darts {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px;
+  max-width: 210px;
+}
+
+.turn-dart {
+  height: 26px;
+  border-radius: var(--radius-xs);
+  background: var(--bg-surface-2);
+  border: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.72rem;
+  font-weight: 800;
+  color: var(--text-primary);
+  padding: 0 3px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.turn-dart.is-empty {
+  color: var(--text-muted);
+  opacity: 0.45;
+  border-style: dashed;
+}
+
+.turn-dart.is-double {
+  border-color: color-mix(in srgb, var(--info) 60%, transparent);
+  color: var(--info);
+}
+
+.turn-dart.is-triple {
+  border-color: color-mix(in srgb, var(--warning) 70%, transparent);
+  color: var(--warning);
+}
+
+.turn-dart.is-bull {
+  border-color: color-mix(in srgb, var(--accent) 70%, transparent);
+  color: var(--accent);
+}
+
+.turn-dart.is-miss {
+  color: var(--text-muted);
+}
+
+.turn-dart.is-bust {
+  border-color: var(--danger);
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
+.turn-row__right {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 1px;
+  min-width: 56px;
+  text-align: right;
+}
+
+.turn-row__total {
+  font-size: 0.94rem;
+  font-weight: 900;
+  color: var(--text-primary);
+  line-height: 1.1;
+}
+
+.turn-row__total.is-bust {
+  color: var(--danger);
+}
+
+.turn-row__result {
+  font-size: 0.7rem;
+  font-weight: 600;
+  color: var(--text-muted);
+}
