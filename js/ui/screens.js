@@ -31,8 +31,9 @@ import {
   showToast
 } from './overlays.js';
 
-// État visuel éphémère de l'écran Setup (bulles d'aide ouvertes & accordéon)
+// État visuel éphémère de l'écran Setup (bulles d'aide & panneaux repliables)
 const openHelpKeys = new Set();
+let setupRulesOpen = false;
 let setupAdvancedOpen = false;
 let lastSetupModeId = null;
 
@@ -145,7 +146,6 @@ export function renderModesScreen(container, {
   const filtered = modes
     .filter((m) => activeCategory === 'all' || m.category === activeCategory)
     .sort((a, b) => {
-      // Disponibles en premier, puis favoris en haut
       if (Boolean(a.available) !== Boolean(b.available)) return a.available ? -1 : 1;
       const af = favSet.has(a.id) ? 0 : 1;
       const bf = favSet.has(b.id) ? 0 : 1;
@@ -229,8 +229,34 @@ export function renderModesScreen(container, {
 }
 
 /* ==========================================================================
-   3. PARAMÉTRAGE D'UNE PARTIE (SETUP)
+   3. PARAMÉTRAGE D'UNE PARTIE (SETUP ALLÉGÉ)
    ========================================================================== */
+function isPresetActive(preset, opts) {
+  if (!preset?.options) return false;
+  return Object.entries(preset.options).every(([k, v]) => String(opts[k]) === String(v));
+}
+
+function renderOptionHelpHTML(opt, value) {
+  if (!opt.help) return '';
+  const schemaId = typeof opt.helpSchema === 'function' ? opt.helpSchema(value) : opt.helpSchema;
+  const schemaSVG = schemaId ? getSchemaSVG(schemaId) : '';
+
+  if (Array.isArray(opt.help)) {
+    const items = opt.help.map((item) => {
+      const isCurrent = item.value !== undefined && String(item.value) === String(value);
+      return (
+        `<div class="option-help-item${isCurrent ? ' is-current' : ''}">` +
+          (item.title ? `<strong>${escapeHTML(item.title)} :</strong> ` : '') +
+          `${escapeHTML(item.text || '')}` +
+        `</div>`
+      );
+    }).join('');
+    return `<div class="option-help-box">${schemaSVG}<div class="option-help-list">${items}</div></div>`;
+  }
+
+  return `<div class="option-help-box">${schemaSVG}<div>${escapeHTML(opt.help)}</div></div>`;
+}
+
 function renderOptionControlHTML(opt, value) {
   const isOpen = openHelpKeys.has(opt.key);
   let control = '';
@@ -249,14 +275,9 @@ function renderOptionControlHTML(opt, value) {
     control = `<label class="switch"><input type="checkbox" data-opt-bool="${opt.key}" ${value ? 'checked' : ''}/><span class="switch__track"></span></label>`;
   }
 
-  let helpHTML = '';
-  if (isOpen && opt.help) {
-    const schemaId = typeof opt.helpSchema === 'function' ? opt.helpSchema(value) : opt.helpSchema;
-    const schemaSVG = schemaId ? getSchemaSVG(schemaId) : '';
-    helpHTML = `<div class="option-help-box">${schemaSVG}<div>${escapeHTML(opt.help)}</div></div>`;
-  }
-
+  const helpHTML = isOpen ? renderOptionHelpHTML(opt, value) : '';
   const inlineControl = opt.type === 'switch' || opt.type === 'number';
+
   return (
     `<div class="option-row">` +
       `<div class="option-head">` +
@@ -287,18 +308,21 @@ export function renderSetupScreen(container, {
 
   if (lastSetupModeId !== mode.id) {
     openHelpKeys.clear();
+    setupRulesOpen = false;
     setupAdvancedOpen = false;
     lastSetupModeId = mode.id;
   }
 
   const opts = draft.options || {};
+  const presets = Array.isArray(mode.presets) ? mode.presets : [];
   const visibleSchema = (mode.optionSchema || []).filter((o) => !o.showIf || o.showIf(opts));
   const basicOpts = visibleSchema.filter((o) => !o.advanced);
   const advOpts = visibleSchema.filter((o) => o.advanced);
+  const hasOptions = visibleSchema.length > 0;
 
   const roster = draft.players || [];
   const selectedProfileIds = new Set(roster.filter((p) => !p.isGuest && p.profileId).map((p) => p.profileId));
-  const canUseTeams = Boolean(mode.supportsTeams);
+  const canUseTeams = Boolean(mode.supportsTeams && roster.length >= 2);
   const isTeams = Boolean(canUseTeams && draft.isTeams);
   const teamCount = Math.min(4, Math.max(2, Number(draft.teamCount) || 2));
 
@@ -309,25 +333,58 @@ export function renderSetupScreen(container, {
   } else if (roster.length > (mode.maxPlayers || 8)) {
     validationMsg = `Maximum ${mode.maxPlayers} joueurs pour ce mode.`;
   } else if (isTeams) {
-    const usedTeams = new Set(roster.map((p) => p.teamIndex % teamCount));
+    const usedTeams = new Set(roster.map((p) => (typeof p.teamIndex === 'number' ? p.teamIndex : 0) % teamCount));
     if (usedTeams.size < 2) {
       validationMsg = 'Répartis les joueurs dans au moins 2 équipes.';
     }
   }
 
-  const optionsCardHTML = visibleSchema.length > 0
-    ? `<div class="card">` +
-        `<div class="section-title">Règles & options</div>` +
-        basicOpts.map((o) => renderOptionControlHTML(o, opts[o.key])).join('') +
-        (advOpts.length > 0
-          ? `<div class="accordion${setupAdvancedOpen ? ' is-open' : ''}">` +
-              `<button type="button" class="accordion__trigger" data-toggle-adv>Options avancées ${icon('chevronDown', 16)}</button>` +
-              `<div class="accordion__body">${advOpts.map((o) => renderOptionControlHTML(o, opts[o.key])).join('')}</div>` +
-            `</div>`
-          : '') +
+  // 1. Préréglages en 1 clic
+  const presetsHTML = presets.length > 0
+    ? `<div class="preset-row">` +
+        presets.map((pr) => {
+          const active = isPresetActive(pr, opts);
+          return (
+            `<button type="button" class="preset-btn${active ? ' is-active' : ''}" data-preset-id="${escapeHTML(pr.id)}">` +
+              `<span class="preset-btn__title">${escapeHTML(pr.label)}</span>` +
+              (pr.sub ? `<span class="preset-btn__sub">${escapeHTML(pr.sub)}</span>` : '') +
+            `</button>`
+          );
+        }).join('') +
       `</div>`
     : '';
 
+  // 2. Carte Règles repliée par défaut (résumé en une ligne + Personnaliser)
+  const summaryLine = typeof mode.getOptionsSummary === 'function'
+    ? mode.getOptionsSummary(opts)
+    : mode.shortDesc;
+
+  const optionsCardHTML = hasOptions
+    ? `<div class="card">` +
+        `<div class="rules-summary">` +
+          `<div style="min-width:0;">` +
+            `<div class="section-title" style="margin:0;">Règles</div>` +
+            `<div class="rules-summary__line truncate">${escapeHTML(summaryLine)}</div>` +
+          `</div>` +
+          `<button type="button" class="btn btn--secondary btn--sm" data-toggle-rules>` +
+            `${setupRulesOpen ? 'Masquer' : 'Personnaliser'} ${icon(setupRulesOpen ? 'chevronUp' : 'chevronDown', 15)}` +
+          `</button>` +
+        `</div>` +
+        (setupRulesOpen
+          ? `<div class="rules-panel">` +
+              basicOpts.map((o) => renderOptionControlHTML(o, opts[o.key])).join('') +
+              (advOpts.length > 0
+                ? `<div class="accordion${setupAdvancedOpen ? ' is-open' : ''}">` +
+                    `<button type="button" class="accordion__trigger" data-toggle-adv>Options avancées ${icon('chevronDown', 16)}</button>` +
+                    `<div class="accordion__body">${advOpts.map((o) => renderOptionControlHTML(o, opts[o.key])).join('')}</div>` +
+                  `</div>`
+                : '') +
+            `</div>`
+          : '') +
+      `</div>`
+    : `<div class="text-xs text-muted text-center" style="padding:2px 0;">${escapeHTML(summaryLine)}</div>`;
+
+  // 3. Bloc Joueurs en vedette
   const profileChipsHTML =
     `<div class="row-wrap">` +
       profiles.map((p) => {
@@ -366,12 +423,28 @@ export function renderSetupScreen(container, {
       `</div>`
     : `<div class="empty-state text-sm" style="padding:14px 8px;">Sélectionne un profil ou ajoute un invité pour jouer.</div>`;
 
+  const teamSelectorHTML = canUseTeams
+    ? `<div class="segmented">` +
+        `<button type="button" class="segmented__btn${!isTeams ? ' is-active' : ''}" data-team-mode="ffa">Chacun pour soi</button>` +
+        `<button type="button" class="segmented__btn${isTeams ? ' is-active' : ''}" data-team-mode="teams">Équipes</button>` +
+      `</div>` +
+      (isTeams
+        ? `<div class="option-head">` +
+            `<span class="text-xs fw-bold text-muted">Nombre d’équipes <span class="text-faint">(clique sur Éq. pour changer)</span></span>` +
+            `<div class="segmented" style="width:140px;">` +
+              [2, 3, 4].map((n) => `<button type="button" class="segmented__btn${teamCount === n ? ' is-active' : ''}" data-team-count="${n}" style="min-height:30px;">${n}</button>`).join('') +
+            `</div>` +
+          `</div>`
+        : '')
+    : '';
+
   container.innerHTML =
     pageHeaderHTML({
       title: mode.name,
       rightHTML: `<button type="button" class="btn btn--secondary btn--sm" data-open-rules>${icon('book', 15)} Règles</button>`
     }) +
     `<div class="container setup-body">` +
+      presetsHTML +
       optionsCardHTML +
       `<div class="card stack-md">` +
         `<div class="row-between">` +
@@ -383,18 +456,7 @@ export function renderSetupScreen(container, {
               `</div>`
             : '') +
         `</div>` +
-        `<div class="segmented">` +
-          `<button type="button" class="segmented__btn${!isTeams ? ' is-active' : ''}" data-team-mode="ffa">Chacun pour soi</button>` +
-          `<button type="button" class="segmented__btn${isTeams ? ' is-active' : ''}" data-team-mode="teams" ${!canUseTeams ? 'disabled title="Non disponible pour ce mode"' : ''}>Équipes</button>` +
-        `</div>` +
-        (isTeams
-          ? `<div class="option-head">` +
-              `<span class="text-xs fw-bold text-muted">Nombre d’équipes <span class="text-faint">(clique sur Éq. pour changer)</span></span>` +
-              `<div class="segmented" style="width:140px;">` +
-                [2, 3, 4].map((n) => `<button type="button" class="segmented__btn${teamCount === n ? ' is-active' : ''}" data-team-count="${n}" style="min-height:30px;">${n}</button>`).join('') +
-              `</div>` +
-            `</div>`
-          : '') +
+        teamSelectorHTML +
         rosterHTML +
         `<div class="stack-xs">` +
           `<span class="text-xs fw-bold text-muted">Ajouter un profil</span>` +
@@ -405,14 +467,9 @@ export function renderSetupScreen(container, {
           `<button type="submit" class="btn btn--secondary btn--sm" ${roster.length >= (mode.maxPlayers || 8) ? 'disabled' : ''}>${icon('userPlus', 15)} Ajouter</button>` +
         `</form>` +
       `</div>` +
-      `<div class="card">` +
-        `<div class="option-head">` +
-          `<div>` +
-            `<div class="option-label">Enregistrer dans les statistiques</div>` +
-            `<div class="text-xs text-muted">Décoche pour une partie test ou hors-stats</div>` +
-          `</div>` +
-          `<label class="switch"><input type="checkbox" id="setup-record-stats" ${draft.recordStats !== false ? 'checked' : ''}/><span class="switch__track"></span></label>` +
-        `</div>` +
+      `<div class="setup-inline-opt">` +
+        `<span class="text-xs text-muted">Enregistrer dans les statistiques</span>` +
+        `<label class="switch"><input type="checkbox" id="setup-record-stats" ${draft.recordStats !== false ? 'checked' : ''}/><span class="switch__track"></span></label>` +
       `</div>` +
     `</div>` +
     `<div class="sticky-footer">` +
@@ -483,6 +540,21 @@ export function renderSetupScreen(container, {
     if (e.target.closest('[data-start]')) { onStart?.(); return; }
     if (e.target.closest('[data-new-profile]')) { onCreateProfile?.(); return; }
     if (e.target.closest('[data-bulloff]')) { onOpenBullOff?.(); return; }
+
+    const presetBtn = e.target.closest('[data-preset-id]');
+    if (presetBtn) {
+      const preset = presets.find((pr) => pr.id === presetBtn.dataset.presetId);
+      if (preset) {
+        patchDraft({ options: { ...opts, ...(preset.options || {}) } });
+      }
+      return;
+    }
+
+    if (e.target.closest('[data-toggle-rules]')) {
+      setupRulesOpen = !setupRulesOpen;
+      renderSetupScreen(container, { mode, draft, profiles, onUpdateDraft, onOpenRules, onOpenBullOff, onCreateProfile, onStart, onBack });
+      return;
+    }
 
     const helpBtn = e.target.closest('[data-opt-help]');
     if (helpBtn) {
@@ -584,7 +656,11 @@ export function renderSetupScreen(container, {
     const remBtn = e.target.closest('[data-rem-pl]');
     if (remBtn) {
       const idx = Number(remBtn.dataset.remPl);
-      patchDraft({ players: roster.filter((_, i) => i !== idx) });
+      const nextRoster = roster.filter((_, i) => i !== idx);
+      patchDraft({
+        players: nextRoster,
+        isTeams: nextRoster.length >= 2 ? draft.isTeams : false
+      });
       return;
     }
 
@@ -657,7 +733,6 @@ export function renderProfilesScreen(container, {
     const activeProfile = profiles.find((p) => p.id === selectedProfileId) || profiles[0];
     const summary = getProfileSummary(history, activeProfile.id);
 
-    // Trie les modes en mettant ceux déjà joués en premier
     const playedSet = new Set(summary.modesPlayed);
     const orderedModes = [...availableModes].sort((a, b) => (playedSet.has(a.id) ? 0 : 1) - (playedSet.has(b.id) ? 0 : 1));
     const activeMode = orderedModes.find((m) => m.id === selectedModeId) || orderedModes[0];
@@ -686,20 +761,23 @@ export function renderProfilesScreen(container, {
                 `<div class="chart-wrap">${createTrendChartSVG(stats.trend.points)}</div>` +
               `</div>`
             : '') +
-          `<div class="card stack-xs">` +
-            `<div class="section-title">Répartition des zones</div>` +
-            renderDistributionHTML(stats.heatmap.counts) +
-          `</div>` +
-          `<div class="card stack-sm">` +
-            `<div class="row-between">` +
-              `<div class="section-title" style="margin:0;">Carte de chaleur</div>` +
+          `<div class="card stack-md">` +
+            `<div class="scope-bar">` +
+              `<div class="section-title" style="margin:0;">Précision & zones touchées</div>` +
               `<div class="segmented" style="width:210px;">` +
                 [['all', 'Tout'], ['10', '10 dern.'], ['1', 'Dernière']].map(([val, lbl]) =>
                   `<button type="button" class="segmented__btn${heatmapScope === val ? ' is-active' : ''}" style="min-height:28px;font-size:0.74rem;" data-hm-scope="${val}">${lbl}</button>`
                 ).join('') +
               `</div>` +
             `</div>` +
-            renderHeatmapBlockHTML(stats.heatmap.counts) +
+            `<div class="stack-xs">` +
+              `<div class="text-xs fw-bold text-muted">Répartition</div>` +
+              renderDistributionHTML(stats.heatmap.counts) +
+            `</div>` +
+            `<div class="stack-xs">` +
+              `<div class="text-xs fw-bold text-muted">Carte de chaleur</div>` +
+              renderHeatmapBlockHTML(stats.heatmap.counts) +
+            `</div>` +
           `</div>` +
         `</div>`;
 
@@ -857,7 +935,7 @@ export function renderSettingsScreen(container, {
         `</div>` +
         `<div class="option-row">` +
           `<div class="option-head">` +
-            `<div><div class="option-label">Annonce vocale des volées</div><div class="text-xs text-muted">Au clic sur Joueur suivant · coupée dès le clic suivant</div></div>` +
+            `<div><div class="option-label">Annonce vocale des volées</div><div class="text-xs text-muted">À la validation du tour · coupée dès le clic suivant</div></div>` +
             `<label class="switch"><input type="checkbox" data-set-bool="voiceEnabled" ${settings.voiceEnabled && speechOk ? 'checked' : ''} ${!speechOk ? 'disabled' : ''}/><span class="switch__track"></span></label>` +
           `</div>` +
           (speechOk
