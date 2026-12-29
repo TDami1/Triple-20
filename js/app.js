@@ -1,0 +1,1261 @@
+/* ==========================================================================
+   TRIPLE 20 — Point d'entrée principal & Contrôleur d'application
+   ========================================================================== */
+
+import {
+  UI_THEMES,
+  PLAYER_COLORS,
+  loadSettings,
+  saveSettings,
+  loadProfiles,
+  createProfile,
+  updateProfile,
+  deleteProfile,
+  loadFavorites,
+  toggleFavorite,
+  loadLastConfig,
+  saveLastConfig,
+  loadHistory,
+  addHistoryEntry,
+  deleteHistoryEntry,
+  loadActiveMatch,
+  clearActiveMatch,
+  exportAllData,
+  importAllData,
+  resetAllData
+} from './core/storage.js';
+
+import {
+  updateAudioSettings,
+  playSound,
+  vibrate,
+  stopSpeech,
+  speak,
+  onVoicesChanged
+} from './core/audio.js';
+
+import {
+  getMatch,
+  canUndo,
+  restoreMatch,
+  clearMatch,
+  getActiveActor,
+  getActivePlayer,
+  startNewMatch,
+  recordDart,
+  commitTurn,
+  finishMatchEarly,
+  undoLastAction,
+  setPlayerInputMode,
+  setPlayerCheckoutAssist,
+  buildMatchSummary
+} from './core/state.js';
+
+import { createDartboard } from './ui/dartboard.js';
+import { createKeypad } from './ui/keypad.js';
+import { escapeHTML, icon } from './ui/visuals.js';
+
+import {
+  closeAllOverlays,
+  showToast,
+  openConfirmModal,
+  openRulesModal,
+  openGameDrawer,
+  openQuickSettingsModal,
+  openBullOffModal,
+  openMatchStatsModal,
+  openEndMatchModal,
+  openRematchModal,
+  openProfileModal
+} from './ui/overlays.js';
+
+import {
+  renderHomeScreen,
+  renderModesScreen,
+  renderSetupScreen,
+  renderProfilesScreen,
+  renderSettingsScreen
+} from './ui/screens.js';
+
+import {
+  MODE_CATEGORIES,
+  getAllModes,
+  getModeById
+} from './modes/registry.js';
+
+/* ---------- État global UI ---------- */
+let settings = loadSettings();
+let currentScreen = 'home';
+let modesCategory = 'all';
+let setupDraft = null;
+let profilesUI = {
+  activeTab: 'profiles',
+  selectedProfileId: null,
+  selectedModeId: null,
+  heatmapScope: 'all'
+};
+
+let wakeLockSentinel = null;
+let gameShell = null; // Références DOM persistantes de l'écran de jeu
+
+const SCREENS = ['home', 'modes', 'setup', 'game', 'profiles', 'settings'];
+
+function getScreenEl(name) {
+  return document.getElementById(`screen-${name}`);
+}
+
+/* ---------- Thèmes, Audio & Wake Lock ---------- */
+function applySettings(nextSettings) {
+  settings = nextSettings;
+  const root = document.documentElement;
+  root.setAttribute('data-theme', settings.theme || 'carbon');
+  root.setAttribute('data-board-theme', settings.boardTheme || 'official');
+
+  const themeObj = UI_THEMES.find((t) => t.id === settings.theme) || UI_THEMES[0];
+  const metaTheme = document.getElementById('meta-theme-color');
+  if (metaTheme && themeObj) {
+    metaTheme.setAttribute('content', themeObj.themeColor);
+  }
+
+  updateAudioSettings(settings);
+  syncWakeLock();
+}
+
+function handleChangeSettings(patch, { silentRender = false } = {}) {
+  const next = saveSettings(patch);
+  applySettings(next);
+
+  if (currentScreen === 'settings' && !silentRender) {
+    renderCurrentScreen();
+  } else if (currentScreen === 'game' && gameShell) {
+    syncGameMuteButton();
+  }
+}
+
+async function syncWakeLock() {
+  const shouldLock = currentScreen === 'game' && Boolean(settings.wakeLockEnabled) && document.visibilityState === 'visible';
+  if (!('wakeLock' in navigator)) return;
+
+  if (shouldLock) {
+    if (wakeLockSentinel) return;
+    try {
+      wakeLockSentinel = await navigator.wakeLock.request('screen');
+      wakeLockSentinel.addEventListener('release', () => {
+        wakeLockSentinel = null;
+      });
+    } catch {
+      wakeLockSentinel = null;
+    }
+  } else if (wakeLockSentinel) {
+    try {
+      await wakeLockSentinel.release();
+    } catch { /* ignoré */ }
+    wakeLockSentinel = null;
+  }
+}
+
+function isStandalonePWA() {
+  return window.matchMedia?.('(display-mode: standalone)').matches || window.navigator.standalone === true;
+}
+
+function canUseFullscreen() {
+  if (isStandalonePWA()) return false;
+  const el = document.documentElement;
+  return Boolean(el.requestFullscreen || el.webkitRequestFullscreen);
+}
+
+function isFullscreenActive() {
+  return Boolean(document.fullscreenElement || document.webkitFullscreenElement);
+}
+
+async function toggleFullscreen() {
+  const el = document.documentElement;
+  try {
+    if (isFullscreenActive()) {
+      if (document.exitFullscreen) await document.exitFullscreen();
+      else if (document.webkitExitFullscreen) document.webkitExitFullscreen();
+    } else if (el.requestFullscreen) {
+      await el.requestFullscreen();
+    } else if (el.webkitRequestFullscreen) {
+      el.webkitRequestFullscreen();
+    }
+  } catch {
+    showToast('Plein écran indisponible sur ce navigateur.', 'error');
+  }
+}
+
+/* ---------- Navigation ---------- */
+function navigate(screenName, { scrollTop = true } = {}) {
+  if (!SCREENS.includes(screenName)) return;
+
+  if (currentScreen === 'game' && screenName !== 'game') {
+    stopSpeech();
+    unmountGameShell();
+  }
+
+  currentScreen = screenName;
+  const appEl = document.getElementById('app');
+  if (appEl) appEl.dataset.screen = screenName;
+
+  for (const name of SCREENS) {
+    const el = getScreenEl(name);
+    if (!el) continue;
+    const active = name === screenName;
+    el.hidden = !active;
+    el.classList.toggle('is-active', active);
+    if (active && scrollTop) {
+      el.scrollTop = 0;
+    }
+  }
+
+  syncWakeLock();
+  renderCurrentScreen();
+}
+
+function renderCurrentScreen() {
+  switch (currentScreen) {
+    case 'home':
+      renderHome();
+      break;
+    case 'modes':
+      renderModes();
+      break;
+    case 'setup':
+      renderSetup();
+      break;
+    case 'game':
+      renderGame();
+      break;
+    case 'profiles':
+      renderProfiles();
+      break;
+    case 'settings':
+      renderSettings();
+      break;
+    default:
+      break;
+  }
+}
+
+/* ---------- Écrans hors-jeu ---------- */
+function renderHome() {
+  renderHomeScreen(getScreenEl('home'), {
+    activeMatch: loadActiveMatch(),
+    lastConfig: loadLastConfig(),
+    modes: getAllModes(),
+    profiles: loadProfiles(),
+    onResume: () => {
+      const saved = loadActiveMatch();
+      if (!saved?.match) {
+        showToast('Aucune partie à reprendre.', 'error');
+        renderHome();
+        return;
+      }
+      const mode = getModeById(saved.match.modeId);
+      if (!mode || !mode.available) {
+        clearActiveMatch();
+        showToast('Ce mode n’est pas disponible.', 'error');
+        renderHome();
+        return;
+      }
+      restoreMatch(saved);
+      navigate('game');
+    },
+    onNewGame: () => navigate('modes'),
+    onReplayLast: () => {
+      const last = loadLastConfig();
+      const mode = last ? getModeById(last.modeId) : null;
+      if (!last || !mode || !mode.available || !Array.isArray(last.players) || last.players.length === 0) {
+        navigate('modes');
+        return;
+      }
+      const hydrated = hydratePlayersFromProfiles(last.players);
+      launchMatch(mode, {
+        players: hydrated,
+        options: last.options || {},
+        isTeams: Boolean(last.isTeams && mode.supportsTeams),
+        teamCount: last.teamCount || 2,
+        recordStats: last.recordStats !== false
+      });
+    },
+    onProfiles: () => navigate('profiles'),
+    onSettings: () => navigate('settings')
+  });
+}
+
+function renderModes() {
+  renderModesScreen(getScreenEl('modes'), {
+    modes: getAllModes(),
+    categories: MODE_CATEGORIES,
+    favorites: loadFavorites(),
+    activeCategory: modesCategory,
+    onSelectCategory: (cat) => {
+      modesCategory = cat;
+      renderModes();
+    },
+    onToggleFavorite: (modeId) => {
+      toggleFavorite(modeId);
+      renderModes();
+    },
+    onOpenRules: (modeId) => openRulesModal(getModeById(modeId)),
+    onSelectMode: (modeId) => {
+      const mode = getModeById(modeId);
+      if (!mode || !mode.available) return;
+      initSetupDraft(mode);
+      navigate('setup');
+    },
+    onBack: () => navigate('home')
+  });
+}
+
+function initSetupDraft(mode) {
+  const last = loadLastConfig();
+  const profiles = loadProfiles();
+  let players = [];
+
+  if (last && Array.isArray(last.players) && last.players.length > 0) {
+    players = hydratePlayersFromProfiles(last.players).slice(0, mode.maxPlayers || 8);
+  } else if (profiles.length > 0) {
+    const p = profiles[0];
+    players = [{
+      id: p.id,
+      profileId: p.id,
+      isGuest: false,
+      name: p.name,
+      emoji: p.emoji,
+      color: p.color,
+      teamIndex: 0,
+      inputMode: p.inputMode || 'board',
+      checkoutAssist: p.checkoutAssist !== false
+    }];
+  }
+
+  const savedOptions = last && last.modeId === mode.id ? (last.options || {}) : {};
+  setupDraft = {
+    modeId: mode.id,
+    options: { ...(mode.defaultOptions || {}), ...savedOptions },
+    players,
+    isTeams: Boolean(mode.supportsTeams && last?.isTeams && players.length >= 2),
+    teamCount: Math.min(4, Math.max(2, Number(last?.teamCount) || 2)),
+    recordStats: true
+  };
+}
+
+function renderSetup() {
+  const mode = setupDraft ? getModeById(setupDraft.modeId) : null;
+  if (!mode || !mode.available) {
+    navigate('modes');
+    return;
+  }
+
+  renderSetupScreen(getScreenEl('setup'), {
+    mode,
+    draft: setupDraft,
+    profiles: loadProfiles(),
+    onUpdateDraft: (nextDraft) => {
+      setupDraft = nextDraft;
+      renderSetup();
+    },
+    onOpenRules: (modeId) => openRulesModal(getModeById(modeId)),
+    onOpenBullOff: () => handleSetupBullOff(mode),
+    onCreateProfile: () => {
+      const profiles = loadProfiles();
+      openProfileModal({
+        defaultColor: PLAYER_COLORS[profiles.length % PLAYER_COLORS.length],
+        onSave: (data) => {
+          const created = createProfile(data);
+          const max = mode.maxPlayers || 8;
+          if (setupDraft.players.length < max) {
+            setupDraft.players.push({
+              id: created.id,
+              profileId: created.id,
+              isGuest: false,
+              name: created.name,
+              emoji: created.emoji,
+              color: created.color,
+              teamIndex: setupDraft.players.length % (setupDraft.teamCount || 2),
+              inputMode: created.inputMode,
+              checkoutAssist: created.checkoutAssist
+            });
+          }
+          showToast(`Profil ${created.name} créé.`, 'success');
+          renderSetup();
+        }
+      });
+    },
+    onStart: () => {
+      launchMatch(mode, {
+        players: setupDraft.players,
+        options: setupDraft.options,
+        isTeams: setupDraft.isTeams,
+        teamCount: setupDraft.teamCount,
+        recordStats: setupDraft.recordStats
+      });
+    },
+    onBack: () => navigate('modes')
+  });
+}
+
+function handleSetupBullOff(mode) {
+  if (!setupDraft || setupDraft.players.length < 2) return;
+  const isTeams = Boolean(mode.supportsTeams && setupDraft.isTeams);
+  const teamCount = Math.min(4, Math.max(2, Number(setupDraft.teamCount) || 2));
+
+  if (isTeams) {
+    const groups = new Map();
+    setupDraft.players.forEach((p, idx) => {
+      const tIdx = (typeof p.teamIndex === 'number' ? p.teamIndex : idx) % teamCount;
+      if (!groups.has(tIdx)) groups.set(tIdx, []);
+      groups.get(tIdx).push(p);
+    });
+    const sortedKeys = Array.from(groups.keys()).sort((a, b) => a - b);
+    if (sortedKeys.length < 2) {
+      showToast('Répartis les joueurs dans au moins 2 équipes.', 'error');
+      return;
+    }
+    const entries = sortedKeys.map((tIdx) => {
+      const members = groups.get(tIdx);
+      return {
+        id: String(tIdx),
+        name: `Équipe ${tIdx + 1}`,
+        sub: members.map((m) => m.name).join(', '),
+        emoji: '🎯',
+        color: PLAYER_COLORS[tIdx % PLAYER_COLORS.length]
+      };
+    });
+    openBullOffModal({
+      entries,
+      subtitle: 'Un joueur par équipe lance 1 flèche. Clique sur les équipes de la plus proche à la plus loin du centre.',
+      onConfirm: (orderedKeys) => {
+        const rankMap = new Map(orderedKeys.map((k, newIdx) => [Number(k), newIdx]));
+        const remapped = setupDraft.players.map((p, idx) => {
+          const oldIdx = (typeof p.teamIndex === 'number' ? p.teamIndex : idx) % teamCount;
+          return { ...p, teamIndex: rankMap.has(oldIdx) ? rankMap.get(oldIdx) : oldIdx };
+        });
+        setupDraft = { ...setupDraft, players: remapped };
+        showToast('Ordre des équipes mis à jour.', 'success');
+        renderSetup();
+      }
+    });
+    return;
+  }
+
+  openBullOffModal({
+    entries: setupDraft.players.map((p) => ({ id: p.id, name: p.name, emoji: p.emoji, color: p.color })),
+    onConfirm: (orderedIds) => {
+      const byId = new Map(setupDraft.players.map((p) => [p.id, p]));
+      const nextPlayers = orderedIds.map((id) => byId.get(id)).filter(Boolean);
+      setupDraft = { ...setupDraft, players: nextPlayers };
+      showToast('Ordre de passage mis à jour.', 'success');
+      renderSetup();
+    }
+  });
+}
+
+function renderProfiles() {
+  const profiles = loadProfiles();
+  const history = loadHistory();
+
+  renderProfilesScreen(getScreenEl('profiles'), {
+    profiles,
+    history,
+    modes: getAllModes(),
+    activeTab: profilesUI.activeTab,
+    selectedProfileId: profilesUI.selectedProfileId,
+    selectedModeId: profilesUI.selectedModeId,
+    heatmapScope: profilesUI.heatmapScope,
+    onChangeState: (patch) => {
+      profilesUI = { ...profilesUI, ...patch };
+      renderProfiles();
+    },
+    onAddProfile: () => {
+      openProfileModal({
+        defaultColor: PLAYER_COLORS[profiles.length % PLAYER_COLORS.length],
+        onSave: (data) => {
+          const created = createProfile(data);
+          profilesUI = { ...profilesUI, activeTab: 'profiles', selectedProfileId: created.id, selectedModeId: null };
+          showToast(`Profil ${created.name} créé.`, 'success');
+          renderProfiles();
+        }
+      });
+    },
+    onEditProfile: (profileId) => {
+      const target = profiles.find((p) => p.id === profileId);
+      if (!target) return;
+      openProfileModal({
+        profile: target,
+        onSave: (data) => {
+          updateProfile(profileId, data);
+          showToast('Profil mis à jour.', 'success');
+          renderProfiles();
+        }
+      });
+    },
+    onDeleteProfile: (profileId) => {
+      const target = profiles.find((p) => p.id === profileId);
+      if (!target) return;
+      openConfirmModal({
+        title: `Supprimer ${target.name} ?`,
+        message: 'Le profil sera supprimé. Les parties déjà enregistrées resteront visibles dans l’historique.',
+        confirmLabel: 'Supprimer',
+        danger: true,
+        onConfirm: () => {
+          deleteProfile(profileId);
+          if (profilesUI.selectedProfileId === profileId) {
+            profilesUI.selectedProfileId = null;
+          }
+          showToast('Profil supprimé.', 'info');
+          renderProfiles();
+        }
+      });
+    },
+    onOpenHistoryEntry: (matchId) => {
+      const entry = history.find((h) => h.id === matchId);
+      if (!entry) return;
+      openMatchStatsModal({
+        summary: entry,
+        mode: getModeById(entry.modeId),
+        title: 'Détails de la partie',
+        isLive: false
+      });
+    },
+    onDeleteHistoryEntry: (matchId) => {
+      openConfirmModal({
+        title: 'Supprimer cette partie ?',
+        message: 'Elle sera retirée de l’historique et tes statistiques seront recalculées automatiquement.',
+        confirmLabel: 'Supprimer',
+        danger: true,
+        onConfirm: () => {
+          deleteHistoryEntry(matchId);
+          showToast('Partie supprimée.', 'info');
+          renderProfiles();
+        }
+      });
+    },
+    onBack: () => navigate('home')
+  });
+}
+
+function renderSettings() {
+  renderSettingsScreen(getScreenEl('settings'), {
+    settings,
+    onChangeSettings: handleChangeSettings,
+    onTestVoice: () => {
+      const sample = settings.voiceLang === 'en-US'
+        ? 'One hundred and eighty!'
+        : '85 points, il reste 416';
+      speak(sample, { force: true });
+    },
+    onExport: () => {
+      try {
+        const payload = exportAllData();
+        const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+        const url = URL.createObjectURL(blob);
+        const dateStr = new Date().toISOString().slice(0, 10);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = `triple-20-sauvegarde-${dateStr}.json`;
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        URL.revokeObjectURL(url);
+        showToast('Sauvegarde exportée.', 'success');
+      } catch {
+        showToast('Impossible d’exporter les données.', 'error');
+      }
+    },
+    onImport: (rawText) => {
+      openConfirmModal({
+        title: 'Importer cette sauvegarde ?',
+        message: 'Tes profils, statistiques, historique et réglages actuels seront remplacés par ceux du fichier.',
+        confirmLabel: 'Importer',
+        onConfirm: () => {
+          const res = importAllData(rawText);
+          if (!res.ok) {
+            showToast(res.error || 'Import impossible.', 'error');
+            return;
+          }
+          clearMatch();
+          applySettings(loadSettings());
+          profilesUI = { activeTab: 'profiles', selectedProfileId: null, selectedModeId: null, heatmapScope: 'all' };
+          showToast('Données importées avec succès !', 'success');
+          renderSettings();
+        }
+      });
+    },
+    onReset: () => {
+      openConfirmModal({
+        title: 'Tout réinitialiser ?',
+        message: 'Tous les profils, statistiques, favoris, réglages et l’historique seront définitivement effacés de cet appareil.',
+        confirmLabel: 'Tout effacer',
+        danger: true,
+        onConfirm: () => {
+          stopSpeech();
+          resetAllData();
+          clearMatch();
+          applySettings(loadSettings());
+          setupDraft = null;
+          profilesUI = { activeTab: 'profiles', selectedProfileId: null, selectedModeId: null, heatmapScope: 'all' };
+          showToast('Application réinitialisée.', 'info');
+          navigate('home');
+        }
+      });
+    },
+    onBack: () => navigate('home')
+  });
+}
+
+/* ---------- Lancement & Rejouer ---------- */
+function hydratePlayersFromProfiles(players) {
+  const profiles = loadProfiles();
+  const byId = new Map(profiles.map((p) => [p.id, p]));
+  return (players || []).map((p, idx) => {
+    if (!p.isGuest && p.profileId && byId.has(p.profileId)) {
+      const prof = byId.get(p.profileId);
+      return {
+        id: prof.id,
+        profileId: prof.id,
+        isGuest: false,
+        name: prof.name,
+        emoji: prof.emoji,
+        color: prof.color,
+        teamIndex: typeof p.teamIndex === 'number' ? p.teamIndex : idx,
+        inputMode: prof.inputMode || 'board',
+        checkoutAssist: prof.checkoutAssist !== false
+      };
+    }
+    return {
+      id: p.id || `guest_${idx}`,
+      profileId: null,
+      isGuest: true,
+      name: p.name || `Joueur ${idx + 1}`,
+      emoji: p.emoji || '🎯',
+      color: p.color || PLAYER_COLORS[idx % PLAYER_COLORS.length],
+      teamIndex: typeof p.teamIndex === 'number' ? p.teamIndex : idx,
+      inputMode: p.inputMode === 'keypad' ? 'keypad' : 'board',
+      checkoutAssist: p.checkoutAssist !== false
+    };
+  });
+}
+
+function launchMatch(mode, config) {
+  stopSpeech();
+  closeAllOverlays();
+
+  const teamCount = Math.min(4, Math.max(2, Number(config.teamCount) || 2));
+  saveLastConfig({
+    modeId: mode.id,
+    options: { ...(config.options || {}) },
+    players: (config.players || []).map((p) => ({
+      id: p.id,
+      profileId: p.isGuest ? null : p.profileId,
+      isGuest: Boolean(p.isGuest),
+      name: p.name,
+      emoji: p.emoji,
+      color: p.color,
+      teamIndex: p.teamIndex,
+      inputMode: p.inputMode,
+      checkoutAssist: p.checkoutAssist
+    })),
+    isTeams: Boolean(config.isTeams && mode.supportsTeams),
+    teamCount,
+    recordStats: config.recordStats !== false
+  });
+
+  startNewMatch(mode, {
+    players: config.players,
+    options: config.options,
+    isTeams: config.isTeams,
+    teamCount,
+    recordStats: config.recordStats !== false
+  });
+
+  if (currentScreen === 'game') {
+    unmountGameShell();
+    renderGame();
+  } else {
+    navigate('game');
+  }
+}
+
+/* ---------- Écran de jeu (montage persistant, zéro scintillement) ---------- */
+function mountGameShell() {
+  if (gameShell) return;
+  const container = getScreenEl('game');
+  container.innerHTML =
+    `<div class="game-layout">` +
+      `<header class="game-topbar">` +
+        `<button type="button" class="icon-btn icon-btn--ghost" data-g-act="menu" aria-label="Menu">${icon('menu', 22)}</button>` +
+        `<div class="game-topbar__center">` +
+          `<div class="game-topbar__title truncate" id="g-title"></div>` +
+          `<div class="game-topbar__sub truncate" id="g-sub"></div>` +
+        `</div>` +
+        `<div class="row" style="gap:4px;">` +
+          `<button type="button" class="icon-btn icon-btn--ghost is-hidden" id="g-finish-btn" data-g-act="finish" aria-label="Terminer la session">${icon('flag', 19)}</button>` +
+          `<button type="button" class="icon-btn icon-btn--ghost" data-g-act="stats" aria-label="Statistiques du match">${icon('stats', 20)}</button>` +
+          `<button type="button" class="icon-btn icon-btn--ghost" id="g-mute-btn" data-g-act="mute" aria-label="Son"></button>` +
+        `</div>` +
+      `</header>` +
+      `<section class="game-hud" id="g-hud" aria-label="Scores"></section>` +
+      `<main class="game-stage" id="g-stage">` +
+        `<div class="fx-layer" id="g-fx" aria-hidden="true"></div>` +
+      `</main>` +
+      `<footer class="game-dock">` +
+        `<div class="volley-row">` +
+          `<div class="dart-slot" id="g-slot-0">•</div>` +
+          `<div class="dart-slot" id="g-slot-1">•</div>` +
+          `<div class="dart-slot" id="g-slot-2">•</div>` +
+          `<div class="volley-total tabular" id="g-volley-total">—</div>` +
+          `<button type="button" class="icon-btn" id="g-swap-btn" data-g-act="swap" aria-label="Changer de mode de saisie"></button>` +
+        `</div>` +
+        `<div class="dock-actions">` +
+          `<button type="button" class="btn btn--secondary btn-undo" id="g-undo-btn" data-g-act="undo">${icon('undo', 18)} Retour</button>` +
+          `<button type="button" class="btn btn--secondary btn-next" id="g-next-btn" data-g-act="next" disabled>Joueur suivant</button>` +
+        `</div>` +
+      `</footer>` +
+    `</div>`;
+
+  const stage = container.querySelector('#g-stage');
+  const fxLayer = container.querySelector('#g-fx');
+
+  const dartboard = createDartboard({
+    container: stage,
+    onInteractionStart: () => stopSpeech(),
+    onDart: handleDartInput
+  });
+
+  const keypad = createKeypad({
+    container: stage,
+    onInteractionStart: () => stopSpeech(),
+    onDart: handleDartInput
+  });
+
+  // Garde la couche FX au-dessus de la cible et du pavé
+  stage.appendChild(fxLayer);
+
+  container.onclick = (e) => {
+    const btn = e.target.closest('[data-g-act]');
+    if (!btn || btn.disabled) return;
+    const act = btn.dataset.gAct;
+    if (act === 'menu') openInGameMenu();
+    else if (act === 'stats') openLiveStats();
+    else if (act === 'mute') handleChangeSettings({ soundEnabled: !settings.soundEnabled });
+    else if (act === 'finish') handleFinishEarly();
+    else if (act === 'swap') handleSwapInputMode();
+    else if (act === 'undo') handleUndo();
+    else if (act === 'next') handleNextTurn();
+  };
+
+  gameShell = {
+    container,
+    titleEl: container.querySelector('#g-title'),
+    subEl: container.querySelector('#g-sub'),
+    finishBtn: container.querySelector('#g-finish-btn'),
+    muteBtn: container.querySelector('#g-mute-btn'),
+    hudEl: container.querySelector('#g-hud'),
+    fxLayer,
+    slots: [
+      container.querySelector('#g-slot-0'),
+      container.querySelector('#g-slot-1'),
+      container.querySelector('#g-slot-2')
+    ],
+    volleyTotalEl: container.querySelector('#g-volley-total'),
+    swapBtn: container.querySelector('#g-swap-btn'),
+    undoBtn: container.querySelector('#g-undo-btn'),
+    nextBtn: container.querySelector('#g-next-btn'),
+    dartboard,
+    keypad,
+    lastPlayerId: null
+  };
+}
+
+function unmountGameShell() {
+  if (!gameShell) return;
+  gameShell.dartboard.destroy();
+  gameShell.keypad.destroy();
+  gameShell.container.onclick = null;
+  gameShell.container.innerHTML = '';
+  gameShell = null;
+}
+
+function syncGameMuteButton() {
+  if (!gameShell) return;
+  const on = Boolean(settings.soundEnabled && settings.soundVolume > 0);
+  gameShell.muteBtn.innerHTML = icon(on ? 'volumeOn' : 'volumeOff', 20);
+  gameShell.muteBtn.setAttribute('aria-label', on ? 'Couper le son' : 'Activer le son');
+}
+
+function triggerFx(fx) {
+  if (!gameShell || !settings.animationsEnabled || !fx?.text) return;
+  const layer = gameShell.fxLayer;
+  layer.innerHTML = '';
+  const badge = document.createElement('div');
+  badge.className = `fx-pop${fx.variant ? ` fx-pop--${fx.variant}` : ''}`;
+  badge.textContent = fx.text;
+  // Force un reflow pour repartir proprement sur un enchaînement rapide
+  void layer.offsetWidth;
+  layer.appendChild(badge);
+}
+
+function renderGame() {
+  const match = getMatch();
+  const mode = match ? getModeById(match.modeId) : null;
+  if (!match || !mode) {
+    navigate('home');
+    return;
+  }
+
+  mountGameShell();
+
+  const activeActor = getActiveActor(match);
+  const activePlayer = getActivePlayer(match);
+  if (!activeActor || !activePlayer) return;
+
+  // Barre supérieure
+  gameShell.titleEl.textContent = mode.name;
+  gameShell.subEl.textContent = mode.getSubtitle(match) || '';
+  gameShell.finishBtn.classList.toggle('is-hidden', !mode.allowEarlyFinish);
+  syncGameMuteButton();
+
+  // HUD des scores
+  const activeDisplay = mode.getActorDisplay(match, activeActor) || { score: '—', meta: '' };
+  const metaParts = [];
+  if (activeActor.isTeam) {
+    metaParts.push(`${activePlayer.emoji} ${activePlayer.name}`);
+  }
+  if (activeDisplay.meta) metaParts.push(activeDisplay.meta);
+
+  const checkoutHTML = Array.isArray(activeDisplay.checkout) && activeDisplay.checkout.length > 0
+    ? `<div class="checkout-bar">` +
+        activeDisplay.checkout.map((c) => `<span class="checkout-chip tabular">${escapeHTML(c)}</span>`).join('') +
+      `</div>`
+    : '';
+
+  const activeCardHTML =
+    `<div class="active-card" style="--player-color:${escapeHTML(activeActor.color)};">` +
+      `<div class="active-card__left">` +
+        `<span class="avatar" style="--player-color:${escapeHTML(activePlayer.color)}">${escapeHTML(activePlayer.emoji)}</span>` +
+        `<div style="min-width:0;">` +
+          `<div class="active-card__name truncate">${escapeHTML(activeActor.name)}</div>` +
+          `<div class="active-card__meta truncate tabular">${escapeHTML(metaParts.join(' · '))}</div>` +
+          checkoutHTML +
+        `</div>` +
+      `</div>` +
+      `<div class="active-card__right">` +
+        `<div class="active-card__score tabular">${escapeHTML(activeDisplay.score)}</div>` +
+      `</div>` +
+    `</div>`;
+
+  let opponentsHTML = '';
+  if (match.actors.length > 1) {
+    const pills = [];
+    for (let offset = 1; offset < match.actors.length; offset++) {
+      const opp = match.actors[(match.activeActorIndex + offset) % match.actors.length];
+      const d = mode.getActorDisplay(match, opp) || { score: '—' };
+      pills.push(
+        `<div class="opp-pill" style="--player-color:${escapeHTML(opp.color)};">` +
+          `<span class="opp-pill__name truncate">${escapeHTML(opp.emoji)} ${escapeHTML(opp.shortName || opp.name)}</span>` +
+          `<span class="opp-pill__score tabular">${escapeHTML(d.score)}</span>` +
+        `</div>`
+      );
+    }
+    opponentsHTML = `<div class="opponents-strip">${pills.join('')}</div>`;
+  }
+
+  const extraHudHTML = typeof mode.renderExtraHud === 'function' ? (mode.renderExtraHud(match) || '') : '';
+  gameShell.hudEl.innerHTML = activeCardHTML + opponentsHTML + extraHudHTML;
+
+  // Volée en cours & comptage des touches pour la surbrillance évolutive (×1, ×2, ×3)
+  const darts = match.turn.darts || [];
+  const hitCounts = {};
+  for (const d of darts) {
+    hitCounts[d.code] = (hitCounts[d.code] || 0) + 1;
+  }
+
+  for (let i = 0; i < 3; i++) {
+    const slot = gameShell.slots[i];
+    const d = darts[i];
+    if (d) {
+      let cls = 'dart-slot is-filled';
+      if (d.slotClass) {
+        cls += ` ${d.slotClass}`;
+      } else if (d.ring === 'double') cls += ' is-double';
+      else if (d.ring === 'triple') cls += ' is-triple';
+      else if (d.ring === 'bull' || d.ring === 'bullseye') cls += ' is-bull';
+      else if (d.ring === 'miss') cls += ' is-miss';
+      slot.className = cls;
+      slot.textContent = d.slotLabel || d.label || d.code;
+    } else {
+      const isCurrent = !match.turn.locked && i === darts.length;
+      slot.className = `dart-slot${isCurrent ? ' is-current' : ''}`;
+      slot.textContent = '•';
+    }
+  }
+
+  if (darts.length === 0) {
+    gameShell.volleyTotalEl.textContent = '—';
+  } else if (match.turn.bust) {
+    gameShell.volleyTotalEl.textContent = '0';
+  } else if (match.modeId === 'cricket') {
+    const marks = Number(match.turn.meta?.turnMarks) || 0;
+    const pts = Number(match.turn.meta?.turnPoints) || 0;
+    gameShell.volleyTotalEl.textContent = pts > 0 ? `+${pts}` : `${marks}m`;
+  } else {
+    gameShell.volleyTotalEl.textContent = String(match.turn.pointsAdded || 0);
+  }
+
+  // Mode de saisie propre au joueur actif
+  if (gameShell.lastPlayerId !== activePlayer.id) {
+    gameShell.keypad.resetModifier();
+    gameShell.lastPlayerId = activePlayer.id;
+  }
+
+  const useKeypad = activePlayer.inputMode === 'keypad';
+  gameShell.dartboard.element.classList.toggle('is-hidden', useKeypad);
+  gameShell.keypad.element.classList.toggle('is-hidden', !useKeypad);
+  gameShell.swapBtn.innerHTML = icon(useKeypad ? 'target' : 'keypad', 19);
+  gameShell.swapBtn.setAttribute('aria-label', useKeypad ? 'Passer à la cible interactive' : 'Passer au pavé rapide');
+  gameShell.swapBtn.setAttribute('title', useKeypad ? 'Cible interactive' : 'Pavé rapide');
+
+  const boardState = typeof mode.getBoardState === 'function' ? (mode.getBoardState(match) || {}) : {};
+  gameShell.dartboard.update({
+    ...boardState,
+    hitCounts,
+    locked: match.turn.locked
+  });
+  gameShell.keypad.update({
+    suggested: boardState.suggested || [],
+    locked: match.turn.locked
+  });
+
+  // Boutons d'action
+  gameShell.undoBtn.disabled = !canUndo();
+
+  const locked = Boolean(match.turn.locked);
+  const nextBtn = gameShell.nextBtn;
+  nextBtn.disabled = !locked;
+  nextBtn.className = `btn btn-next ${locked ? 'btn--primary is-ready' : 'btn--secondary'}`;
+
+  if (match.turn.matchWon) {
+    nextBtn.innerHTML = `${icon('trophy', 18)} Terminer`;
+  } else if (match.turn.legWon) {
+    nextBtn.innerHTML = `Manche suivante ${icon('next', 18)}`;
+  } else if (match.actors.length === 1) {
+    nextBtn.innerHTML = `Volée suivante ${icon('next', 18)}`;
+  } else {
+    nextBtn.innerHTML = `Joueur suivant ${icon('next', 18)}`;
+  }
+}
+
+/* ---------- Interactions en jeu ---------- */
+function handleDartInput(dart) {
+  const match = getMatch();
+  const mode = match ? getModeById(match.modeId) : null;
+  if (!match || !mode || match.turn.locked) return;
+
+  stopSpeech();
+  const res = recordDart(mode, dart);
+  if (!res) return;
+
+  playSound(res.sound);
+
+  if (res.bust) vibrate('bust');
+  else if (res.matchWon || res.legWon) vibrate('win');
+  else if (dart.ring === 'miss') vibrate('miss');
+  else if (dart.ring === 'bullseye' || dart.ring === 'bull') vibrate('bull');
+  else if (dart.ring === 'triple') vibrate('triple');
+  else if (dart.ring === 'double') vibrate('double');
+  else vibrate('tap');
+
+  // Animation sobre pour les coups marquants (si le mode n'en a pas déjà défini une)
+  let fx = res.fx;
+  if (!fx) {
+    if (dart.ring === 'bullseye') fx = { text: 'BULL · 50', variant: 'bull' };
+    else if (dart.ring === 'bull') fx = { text: '25', variant: 'bull' };
+    else if (dart.ring === 'triple') fx = { text: dart.code, variant: 'triple' };
+    else if (dart.ring === 'double') fx = { text: dart.code, variant: 'double' };
+  }
+  if (fx) triggerFx(fx);
+
+  renderGame();
+}
+
+function handleNextTurn() {
+  const match = getMatch();
+  const mode = match ? getModeById(match.modeId) : null;
+  if (!match || !mode || !match.turn.locked) return;
+
+  // Snapshot avant validation pour conserver la configuration en cas de revanche
+  const matchSnapshot = {
+    modeId: match.modeId,
+    options: match.options,
+    isTeams: match.isTeams,
+    recordStats: match.recordStats,
+    players: match.players.map((p) => ({ ...p })),
+    actors: match.actors.map((a) => ({ ...a, playerIds: [...a.playerIds] }))
+  };
+
+  const res = commitTurn(mode);
+  if (!res) return;
+
+  playSound(res.matchFinished ? 'win' : 'next');
+  vibrate(res.matchFinished ? 'win' : 'next');
+
+  if (res.speech) {
+    speak(res.speech);
+  }
+  if (res.toast) {
+    showToast(res.toast, 'info', 2600);
+  }
+
+  if (res.matchFinished && res.summary) {
+    completeAndShowEnd(mode, res.summary, matchSnapshot);
+  } else {
+    renderGame();
+  }
+}
+
+function handleUndo() {
+  stopSpeech();
+  const prev = undoLastAction();
+  if (!prev) return;
+  playSound('undo');
+  vibrate('tap');
+  if (gameShell) gameShell.fxLayer.innerHTML = '';
+  renderGame();
+}
+
+function handleSwapInputMode() {
+  const player = getActivePlayer();
+  if (!player) return;
+  stopSpeech();
+  const nextMode = player.inputMode === 'keypad' ? 'board' : 'keypad';
+  setPlayerInputMode(player.id, nextMode);
+  if (!player.isGuest && player.profileId) {
+    updateProfile(player.profileId, { inputMode: nextMode });
+  }
+  playSound('tick');
+  renderGame();
+}
+
+function handleFinishEarly() {
+  const match = getMatch();
+  const mode = match ? getModeById(match.modeId) : null;
+  if (!match || !mode || !mode.allowEarlyFinish) return;
+
+  const totalDarts = match.players.reduce((acc, p) => acc + (p.dartsThrown || 0), 0);
+  if (totalDarts === 0) {
+    openConfirmModal({
+      title: 'Quitter la session ?',
+      message: 'Aucune fléchette n’a encore été saisie. Rien ne sera enregistré.',
+      confirmLabel: 'Quitter',
+      onConfirm: () => {
+        clearMatch();
+        navigate('home');
+      }
+    });
+    return;
+  }
+
+  openConfirmModal({
+    title: 'Terminer la session ?',
+    message: 'Ta session sera clôturée et ajoutée à l’historique.',
+    confirmLabel: 'Terminer',
+    onConfirm: () => {
+      // Sauvegarde la meilleure volée en cours si non encore validée en Jeu libre
+      const activePlayer = getActivePlayer(match);
+      if (activePlayer && match.modeId === 'freePlay' && match.turn.darts.length > 0) {
+        const pStat = match.modeState.playerStats?.[activePlayer.id];
+        const pts = Number(match.turn.meta?.turnPoints) || 0;
+        if (pStat && pts > (pStat.bestTurn || 0)) pStat.bestTurn = pts;
+      }
+
+      const matchSnapshot = {
+        modeId: match.modeId,
+        options: match.options,
+        isTeams: match.isTeams,
+        recordStats: match.recordStats,
+        players: match.players.map((p) => ({ ...p })),
+        actors: match.actors.map((a) => ({ ...a, playerIds: [...a.playerIds] }))
+      };
+
+      const summary = finishMatchEarly(mode);
+      if (summary) {
+        completeAndShowEnd(mode, summary, matchSnapshot);
+      }
+    }
+  });
+}
+
+function completeAndShowEnd(mode, summary, matchSnapshot) {
+  addHistoryEntry(summary);
+
+  openEndMatchModal({
+    summary,
+    mode,
+    onHome: () => {
+      stopSpeech();
+      clearMatch();
+      navigate('home');
+    },
+    onRematch: () => {
+      stopSpeech();
+      const hydrated = hydratePlayersFromProfiles(matchSnapshot.players);
+
+      if (matchSnapshot.actors.length <= 1) {
+        closeAllOverlays();
+        launchMatch(mode, {
+          players: hydrated,
+          options: matchSnapshot.options,
+          isTeams: matchSnapshot.isTeams,
+          teamCount: matchSnapshot.actors.length || 2,
+          recordStats: matchSnapshot.recordStats
+        });
+        return;
+      }
+
+      if (matchSnapshot.isTeams) {
+        openRematchModal({
+          players: matchSnapshot.actors.map((a) => ({
+            id: a.id,
+            name: a.name,
+            emoji: a.emoji,
+            color: a.color,
+            playerIds: a.playerIds
+          })),
+          onConfirmOrder: (orderedActors) => {
+            const teamRankByPlayer = new Map();
+            orderedActors.forEach((actor, newTeamIdx) => {
+              (actor.playerIds || []).forEach((pid) => teamRankByPlayer.set(pid, newTeamIdx));
+            });
+            const remapped = hydrated.map((p) => ({
+              ...p,
+              teamIndex: teamRankByPlayer.has(p.id) ? teamRankByPlayer.get(p.id) : p.teamIndex
+            }));
+            launchMatch(mode, {
+              players: remapped,
+              options: matchSnapshot.options,
+              isTeams: true,
+              teamCount: orderedActors.length,
+              recordStats: matchSnapshot.recordStats
+            });
+          }
+        });
+      } else {
+        openRematchModal({
+          players: hydrated,
+          onConfirmOrder: (orderedPlayers) => {
+            launchMatch(mode, {
+              players: orderedPlayers,
+              options: matchSnapshot.options,
+              isTeams: false,
+              teamCount: 2,
+              recordStats: matchSnapshot.recordStats
+            });
+          }
+        });
+      }
+    }
+  });
+}
+
+function openLiveStats() {
+  const match = getMatch();
+  const mode = match ? getModeById(match.modeId) : null;
+  if (!match || !mode) return;
+  openMatchStatsModal({
+    summary: buildMatchSummary(mode, match),
+    mode,
+    title: 'Statistiques en cours',
+    isLive: true
+  });
+}
+
+function openInGameMenu() {
+  const match = getMatch();
+  const mode = match ? getModeById(match.modeId) : null;
+  if (!match || !mode) return;
+
+  openGameDrawer({
+    mode,
+    settings,
+    canFullscreen: canUseFullscreen(),
+    isFullscreen: isFullscreenActive(),
+    onOpenStats: openLiveStats,
+    onOpenRules: () => openRulesModal(mode),
+    onOpenQuickSettings: () => {
+      const activePlayer = getActivePlayer();
+      openQuickSettingsModal({
+        settings,
+        activePlayer,
+        showCheckoutOption: mode.id === 'x01',
+        onChangeSettings: (patch) => handleChangeSettings(patch),
+        onToggleCheckoutAssist: (enabled) => {
+          if (!activePlayer) return;
+          setPlayerCheckoutAssist(activePlayer.id, enabled);
+          if (!activePlayer.isGuest && activePlayer.profileId) {
+            updateProfile(activePlayer.profileId, { checkoutAssist: enabled });
+          }
+          renderGame();
+        }
+      });
+    },
+    onToggleFullscreen: toggleFullscreen,
+    onFinishEarly: handleFinishEarly,
+    onRestart: () => {
+      openConfirmModal({
+        title: 'Recommencer la partie ?',
+        message: 'La progression actuelle sera perdue et la partie repartira à zéro avec les mêmes joueurs et réglages.',
+        confirmLabel: 'Recommencer',
+        danger: true,
+        onConfirm: () => {
+          launchMatch(mode, {
+            players: hydratePlayersFromProfiles(match.players),
+            options: match.options,
+            isTeams: match.isTeams,
+            teamCount: match.actors.length || 2,
+            recordStats: match.recordStats
+          });
+        }
+      });
+    },
+    onQuit: () => navigate('home')
+  });
+}
+
+/* ---------- Service Worker & Initialisation ---------- */
+function registerServiceWorker() {
+  if (!('serviceWorker' in navigator)) return;
+  const isSecure =
+    window.location.protocol === 'https:' ||
+    window.location.hostname === 'localhost' ||
+    window.location.hostname === '127.0.0.1';
+  if (!isSecure) return;
+
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('./sw.js').catch(() => {});
+  });
+}
+
+function init() {
+  applySettings(settings);
+
+  document.addEventListener('visibilitychange', () => {
+    syncWakeLock();
+  });
+
+  onVoicesChanged(() => {
+    if (currentScreen === 'settings') {
+      renderSettings();
+    }
+  });
+
+  registerServiceWorker();
+  navigate('home');
+}
+
+if (document.readyState === 'loading') {
+  document.addEventListener('DOMContentLoaded', init);
+} else {
+  init();
+}
