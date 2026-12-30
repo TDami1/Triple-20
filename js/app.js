@@ -93,7 +93,7 @@ import {
 } from './modes/registry.js';
 
 // Version de repli (la source de vérité est APP_VERSION dans sw.js)
-const FALLBACK_VERSION = '2.4.0';
+const FALLBACK_VERSION = '2.4.1';
 const LOUPE_HINT_KEY = 'triple20_loupe_hint_seen_v1';
 
 const CHECKOUT_MODES = new Set(['x01', 'gotcha', 'game121', 'catch40', 'routine']);
@@ -116,7 +116,8 @@ let profilesUI = {
   selectedModeId: null,
   heatmapScope: 'all',
   heatmapMode: 'zones',
-  precisionFocus: 'auto'
+  precisionFocus: 'auto',
+  targetFilter: null
 };
 
 let wakeLockSentinel = null;
@@ -148,7 +149,8 @@ function resetProfilesUI() {
     selectedModeId: null,
     heatmapScope: 'all',
     heatmapMode: 'zones',
-    precisionFocus: 'auto'
+    precisionFocus: 'auto',
+    targetFilter: null
   };
 }
 
@@ -733,6 +735,7 @@ function renderProfiles() {
     heatmapScope: profilesUI.heatmapScope,
     heatmapMode: profilesUI.heatmapMode,
     precisionFocus: profilesUI.precisionFocus,
+    targetFilter: profilesUI.targetFilter,
     precisionEnabled: isPrecisionEnabled(),
     onChangeState: (patch) => {
       profilesUI = { ...profilesUI, ...patch };
@@ -748,7 +751,8 @@ function renderProfiles() {
             activeTab: 'profiles',
             selectedProfileId: created.id,
             selectedModeId: null,
-            precisionFocus: 'auto'
+            precisionFocus: 'auto',
+            targetFilter: null
           };
           showToast(`Profil ${created.name} créé.`, 'success');
           renderProfiles();
@@ -780,6 +784,7 @@ function renderProfiles() {
           if (profilesUI.selectedProfileId === profileId) {
             profilesUI.selectedProfileId = null;
             profilesUI.precisionFocus = 'auto';
+            profilesUI.targetFilter = null;
           }
           if (trainingProfileId === profileId) {
             trainingProfileId = null;
