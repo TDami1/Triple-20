@@ -406,11 +406,11 @@ export function createTrendChartSVG(points) {
   let min = Math.min(...vals);
   let max = Math.max(...vals);
   if (min === max) {
-    min = Math.max(0, min - 5);
+    min = min >= 0 ? Math.max(0, min - 5) : min - 5;
     max = max + 5;
   } else {
     const margin = (max - min) * 0.12;
-    min = Math.max(0, min - margin);
+    min = min >= 0 ? Math.max(0, min - margin) : min - margin;
     max = max + margin;
   }
 
