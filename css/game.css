@@ -930,3 +930,73 @@
   white-space: nowrap;
   padding: 0 4px;
 }
+/* ==========================================================================
+   PATCH v2.1.0 — HUD compact sur petits écrans (multijoueur / mini-tableaux)
+   ========================================================================== */
+
+@media (max-height: 760px) {
+  .game-topbar {
+    min-height: 46px;
+    padding-top: 2px;
+    padding-bottom: 2px;
+  }
+
+  .game-hud {
+    gap: 5px;
+    padding-top: 4px;
+    padding-bottom: 4px;
+  }
+
+  .active-card {
+    padding: 8px 11px;
+  }
+
+  .active-card__score {
+    font-size: clamp(1.55rem, 6.5vw, 2.05rem);
+  }
+
+  .opponents-strip {
+    gap: 5px;
+  }
+
+  .opp-pill {
+    padding: 4px 8px;
+  }
+
+  .game-dock {
+    padding-top: 6px;
+    gap: 6px;
+  }
+
+  .dart-slot {
+    min-height: 36px;
+  }
+}
+
+@media (max-height: 680px) {
+  .active-card {
+    padding: 6px 10px;
+  }
+
+  .active-card .avatar {
+    width: 30px;
+    height: 30px;
+    font-size: 1rem;
+  }
+
+  .opponents-strip {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+    padding-bottom: 1px;
+  }
+
+  .opponents-strip::-webkit-scrollbar {
+    display: none;
+  }
+
+  .opp-pill {
+    flex: 0 0 auto;
+    min-width: 78px;
+  }
+}
