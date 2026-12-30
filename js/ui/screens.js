@@ -259,16 +259,22 @@ export function renderModesScreen(container, props) {
         : `<div style="height:12px;"></div>`);
   }
 
+  const prevTabs = container.querySelector('.tabs');
+  const prevTabsKey = prevTabs?.dataset.tabsKey || null;
+  const prevTabsScroll = prevTabs ? prevTabs.scrollLeft : 0;
+
   container.innerHTML =
     pageHeaderHTML({ title: 'Nouvelle partie' }) +
     `<div class="container">` +
-      `<div class="tabs" role="tablist">` +
+      `<div class="tabs" role="tablist" data-tabs-key="modes-cat">` +
         categories.map((cat) =>
           `<button type="button" role="tab" class="tab${activeCategory === cat.id ? ' is-active' : ''}" data-cat="${cat.id}" aria-selected="${activeCategory === cat.id}">${escapeHTML(cat.label)}</button>`
         ).join('') +
       `</div>` +
       contentHTML +
     `</div>`;
+
+  restoreTabsScroll(container, prevTabsKey, prevTabsScroll);
 
   container.onclick = (e) => {
     if (e.target.closest('[data-nav="back"]')) {
@@ -938,7 +944,7 @@ export function renderProfilesScreen(container, {
         `</div>` +
         `<div class="stack-xs">` +
           `<div class="text-xs text-faint">Statistiques strictement par mode de jeu :</div>` +
-          `<div class="tabs" style="margin-bottom:0;">` +
+          `<div class="tabs" style="margin-bottom:0;" data-tabs-key="prof-${escapeHTML(activeProfile.id)}">` +
             orderedModes.map((m) =>
               `<button type="button" class="tab${activeMode?.id === m.id ? ' is-active' : ''}" data-sel-mode="${escapeHTML(m.id)}">${escapeHTML(m.name)}</button>`
             ).join('') +
@@ -947,6 +953,10 @@ export function renderProfilesScreen(container, {
         statsPanelHTML +
       `</div>`;
   }
+
+  const prevTabs = container.querySelector('.tabs');
+  const prevTabsKey = prevTabs?.dataset.tabsKey || null;
+  const prevTabsScroll = prevTabs ? prevTabs.scrollLeft : 0;
 
   container.innerHTML =
     pageHeaderHTML({
@@ -960,6 +970,8 @@ export function renderProfilesScreen(container, {
       `</div>` +
       bodyHTML +
     `</div>`;
+
+  restoreTabsScroll(container, prevTabsKey, prevTabsScroll);
 
   container.onclick = (e) => {
     if (e.target.closest('[data-nav="back"]')) { onBack?.(); return; }
