@@ -99,7 +99,7 @@ function cloneFallback(val) {
   return val;
 }
 
-function sanitizeHitPoints(raw) {
+function sanitizePointList(raw, maxAbs = 1.6) {
   if (!Array.isArray(raw) || raw.length === 0) return [];
   const out = [];
   for (const pt of raw) {
@@ -107,7 +107,7 @@ function sanitizeHitPoints(raw) {
     const x = Number(pt[0]);
     const y = Number(pt[1]);
     if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
-    if (Math.abs(x) > 1.6 || Math.abs(y) > 1.6) continue;
+    if (Math.abs(x) > maxAbs || Math.abs(y) > maxAbs) continue;
     out.push([Math.round(x * 1000) / 1000, Math.round(y * 1000) / 1000]);
   }
   return out;
@@ -119,26 +119,26 @@ function cloneAndSanitizeEntry(entry) {
     ? entry.players.map((pl) => {
         if (!pl || typeof pl !== 'object') return pl;
         const copy = { ...pl };
-        const pts = sanitizeHitPoints(copy.hitPoints);
+        const pts = sanitizePointList(copy.hitPoints, 1.6);
         if (pts.length > 0) copy.hitPoints = pts;
         else delete copy.hitPoints;
+
+        const rel = sanitizePointList(copy.relPoints, 2.6);
+        if (rel.length > 0) copy.relPoints = rel;
+        else delete copy.relPoints;
         return copy;
       })
     : [];
   return { ...entry, players };
 }
 
-/**
- * Plafonne les coordonnées (x, y) conservées dans l'historique (trié du plus récent au plus ancien)
- * sans jamais toucher aux scores ni aux compteurs hitsByZone.
- */
-function trimHistoryPrecisionPoints(history) {
+function trimPointField(history, fieldName) {
   const remaining = new Map();
   for (const entry of history) {
     if (!entry || !Array.isArray(entry.players)) continue;
     for (const pl of entry.players) {
-      if (!pl || !Array.isArray(pl.hitPoints) || pl.hitPoints.length === 0) {
-        if (pl && 'hitPoints' in pl) delete pl.hitPoints;
+      if (!pl || !Array.isArray(pl[fieldName]) || pl[fieldName].length === 0) {
+        if (pl && fieldName in pl) delete pl[fieldName];
         continue;
       }
       const key = !pl.isGuest && pl.profileId ? `p:${pl.profileId}` : '__guest__';
@@ -146,15 +146,24 @@ function trimHistoryPrecisionPoints(history) {
       const budget = remaining.has(key) ? remaining.get(key) : cap;
 
       if (budget <= 0) {
-        delete pl.hitPoints;
-      } else if (pl.hitPoints.length <= budget) {
-        remaining.set(key, budget - pl.hitPoints.length);
+        delete pl[fieldName];
+      } else if (pl[fieldName].length <= budget) {
+        remaining.set(key, budget - pl[fieldName].length);
       } else {
-        pl.hitPoints = pl.hitPoints.slice(-budget);
+        pl[fieldName] = pl[fieldName].slice(-budget);
         remaining.set(key, 0);
       }
     }
   }
+}
+
+/**
+ * Plafonne les coordonnées (x, y) et décalages relatifs (dx, dy) conservés dans
+ * l'historique (trié du plus récent au plus ancien) sans toucher aux scores ni aux hitsByZone.
+ */
+function trimHistoryPrecisionPoints(history) {
+  trimPointField(history, 'hitPoints');
+  trimPointField(history, 'relPoints');
   return history;
 }
 
