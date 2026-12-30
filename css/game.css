@@ -457,6 +457,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
+  overflow: hidden;
   z-index: var(--z-fx);
 }
 
@@ -874,6 +875,7 @@
 .dart-slot.is-compact {
   font-size: 0.76rem;
 }
+
 /* ==========================================================================
    PATCH v1.2 — Micro-animation au changement de joueur
    ========================================================================== */
@@ -898,6 +900,7 @@
     animation: none;
   }
 }
+
 /* ==========================================================================
    PATCH v2.0.1 — Bandeau volée, animations & bouton Valider sans débordement
    ========================================================================== */
@@ -930,6 +933,7 @@
   white-space: nowrap;
   padding: 0 4px;
 }
+
 /* ==========================================================================
    PATCH v2.1.0 — HUD compact sur petits écrans (multijoueur / mini-tableaux)
    ========================================================================== */
@@ -998,5 +1002,271 @@
   .opp-pill {
     flex: 0 0 auto;
     min-width: 78px;
+  }
+}
+
+/* ==========================================================================
+   PATCH v2.2.0 — Animations spéciales Triple 20 & 180 (non bloquantes)
+   ========================================================================== */
+
+/* Flash lumineux directement sur le segment SVG T20 */
+.db-zone-flash {
+  pointer-events: none;
+  fill: #fde047;
+  stroke: #fef9c3;
+  stroke-width: 3.5;
+  animation: dbZoneFlash 620ms var(--ease) forwards;
+}
+
+.db-zone-flash--double {
+  fill: #fef08a;
+  stroke: #ffffff;
+  stroke-width: 4.5;
+  animation-duration: 720ms;
+}
+
+.db-zone-flash--max {
+  fill: #ffffff;
+  stroke: #fde047;
+  stroke-width: 5.5;
+  animation: dbZoneFlashMax 820ms var(--ease) forwards;
+}
+
+@keyframes dbZoneFlash {
+  0% { opacity: 0; }
+  14% { opacity: 0.92; }
+  100% { opacity: 0; }
+}
+
+@keyframes dbZoneFlashMax {
+  0% { opacity: 0; }
+  12% { opacity: 1; }
+  36% { opacity: 0.45; }
+  58% { opacity: 0.95; }
+  100% { opacity: 0; }
+}
+
+/* Origine des ondes de choc & particules */
+.fx-burst {
+  position: absolute;
+  left: var(--fx-x, 50%);
+  top: var(--fx-y, 46%);
+  width: 0;
+  height: 0;
+  pointer-events: none;
+}
+
+.fx-ring {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 26px;
+  height: 26px;
+  margin: -13px 0 0 -13px;
+  border-radius: 50%;
+  border: 3px solid #fbbf24;
+  box-shadow: 0 0 14px rgba(251, 191, 36, 0.72);
+  opacity: 0;
+  animation: fxRingOut 660ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.fx-ring--delay {
+  animation-delay: 110ms;
+}
+
+.fx-ring--accent {
+  border-color: var(--accent);
+  box-shadow: 0 0 12px var(--accent-glow);
+}
+
+.fx-ring--big {
+  border-width: 3.5px;
+  animation-name: fxRingOutBig;
+  animation-duration: 780ms;
+}
+
+@keyframes fxRingOut {
+  0% { opacity: 0.95; transform: scale(0.45); }
+  100% { opacity: 0; transform: scale(4.8); }
+}
+
+@keyframes fxRingOutBig {
+  0% { opacity: 1; transform: scale(0.45); }
+  100% { opacity: 0; transform: scale(6.8); }
+}
+
+/* Étincelles fines & micro-confettis */
+.fx-spark {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 3.5px;
+  height: 11px;
+  margin: -5.5px 0 0 -1.75px;
+  border-radius: 999px;
+  background: var(--scolor, #fbbf24);
+  box-shadow: 0 0 6px var(--scolor, #fbbf24);
+  opacity: 0;
+  animation: fxSparkOut var(--sdur, 620ms) cubic-bezier(0.12, 0.85, 0.25, 1) var(--sdelay, 0ms) forwards;
+}
+
+.fx-spark--confetti {
+  width: 6px;
+  height: 9px;
+  margin: -4.5px 0 0 -3px;
+  border-radius: 2px;
+  box-shadow: none;
+  animation-name: fxConfettiOut;
+}
+
+@keyframes fxSparkOut {
+  0% {
+    opacity: 0;
+    transform: translate(0, 0) rotate(var(--srot, 0deg)) scaleY(0.5);
+  }
+  12% {
+    opacity: 1;
+  }
+  70% {
+    opacity: 0.9;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(var(--sx, 0px), var(--sy, -40px)) rotate(var(--srot, 0deg)) scaleY(0.25);
+  }
+}
+
+@keyframes fxConfettiOut {
+  0% {
+    opacity: 0;
+    transform: translate(0, 0) rotate(0deg) scale(0.6);
+  }
+  12% {
+    opacity: 1;
+  }
+  75% {
+    opacity: 0.95;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(var(--sx, 0px), var(--sy, -60px)) rotate(var(--sspin, 240deg)) scale(0.55);
+  }
+}
+
+/* Badges Triple 20 & escalade 180 */
+.fx-pop--t20 {
+  position: relative;
+  overflow: hidden;
+  padding: 10px 24px;
+  font-size: clamp(1.42rem, 6.2vw, 2.05rem);
+  letter-spacing: 0.01em;
+  border-color: #fbbf24;
+  color: #fde68a;
+  background: linear-gradient(135deg, color-mix(in srgb, #f59e0b 18%, var(--bg-app)), color-mix(in srgb, var(--bg-app) 92%, transparent));
+  box-shadow: var(--shadow-lg), 0 0 26px rgba(251, 191, 36, 0.45);
+  animation: fxPopT20 820ms var(--ease) forwards;
+}
+
+.fx-pop--t20-double {
+  position: relative;
+  overflow: hidden;
+  padding: 11px 26px;
+  font-size: clamp(1.55rem, 6.8vw, 2.25rem);
+  letter-spacing: 0.01em;
+  border-color: #fde047;
+  color: #fef9c3;
+  background: linear-gradient(135deg, color-mix(in srgb, #f59e0b 32%, var(--bg-app)), color-mix(in srgb, var(--accent) 20%, var(--bg-app)));
+  box-shadow: var(--shadow-lg), 0 0 32px rgba(251, 191, 36, 0.6), 0 0 0 2px rgba(253, 224, 71, 0.25);
+  animation: fxPopT20 920ms var(--ease) forwards;
+}
+
+.fx-pop--t20-max {
+  position: relative;
+  overflow: hidden;
+  padding: 12px 30px;
+  font-size: clamp(2rem, 9vw, 2.9rem);
+  letter-spacing: -0.01em;
+  border-color: #fef9c3;
+  color: #111318;
+  background: linear-gradient(135deg, #fef08a 0%, #fbbf24 50%, #f59e0b 100%);
+  box-shadow: var(--shadow-lg), 0 0 38px rgba(245, 158, 11, 0.72), 0 0 0 4px rgba(251, 191, 36, 0.28);
+  animation: fxPopMax 1060ms var(--ease) forwards;
+}
+
+.fx-pop--shine::after,
+.fx-pop--t20-double::after,
+.fx-pop--t20-max::after {
+  content: "";
+  position: absolute;
+  top: -40%;
+  bottom: -40%;
+  left: -60%;
+  width: 46%;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.65), transparent);
+  transform: skewX(-24deg);
+  pointer-events: none;
+  animation: fxShineSweep 680ms ease-out 70ms forwards;
+}
+
+@keyframes fxPopT20 {
+  0% { opacity: 0; transform: scale(0.58) translateY(10px); }
+  20% { opacity: 1; transform: scale(1.1) translateY(0); }
+  34% { transform: scale(0.98) translateY(0); }
+  74% { opacity: 1; transform: scale(1) translateY(0); }
+  100% { opacity: 0; transform: scale(0.95) translateY(-14px); }
+}
+
+@keyframes fxPopMax {
+  0% { opacity: 0; transform: scale(0.48) translateY(12px); }
+  18% { opacity: 1; transform: scale(1.16) translateY(-2px); }
+  32% { transform: scale(0.97) translateY(0); }
+  46% { transform: scale(1.04) translateY(0); }
+  78% { opacity: 1; transform: scale(1) translateY(0); }
+  100% { opacity: 0; transform: scale(0.94) translateY(-16px); }
+}
+
+@keyframes fxShineSweep {
+  0% { left: -65%; opacity: 0; }
+  20% { opacity: 1; }
+  100% { left: 135%; opacity: 0; }
+}
+
+/* Micro-secousse & flash doré du cadre joueur */
+.active-card.is-t20-pulse {
+  animation: cardT20Pulse 420ms var(--ease);
+}
+
+.active-card.is-t20-max {
+  animation: cardT20Max 680ms var(--ease);
+}
+
+@keyframes cardT20Pulse {
+  0% { transform: translateX(0); border-color: #fde047; box-shadow: 0 0 0 3px rgba(251, 191, 36, 0.45); }
+  22% { transform: translateX(-2px); }
+  44% { transform: translateX(2px); border-color: #fbbf24; box-shadow: 0 0 18px rgba(251, 191, 36, 0.35); }
+  66% { transform: translateX(-1px); }
+  100% { transform: translateX(0); }
+}
+
+@keyframes cardT20Max {
+  0% { transform: scale(1); border-color: #fef08a; box-shadow: 0 0 0 4px rgba(251, 191, 36, 0.65); }
+  20% { transform: scale(1.015) translateX(-2px); }
+  40% { transform: scale(1.01) translateX(2px); box-shadow: 0 0 28px rgba(245, 158, 11, 0.55); }
+  60% { transform: scale(1.005) translateX(-1px); }
+  100% { transform: scale(1) translateX(0); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .db-zone-flash,
+  .db-zone-flash--double,
+  .db-zone-flash--max,
+  .fx-ring,
+  .fx-spark,
+  .fx-pop--shine::after,
+  .fx-pop--t20-double::after,
+  .fx-pop--t20-max::after,
+  .active-card.is-t20-pulse,
+  .active-card.is-t20-max {
+    animation: none;
   }
 }
