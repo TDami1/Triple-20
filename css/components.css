@@ -2195,3 +2195,127 @@
   color: var(--text-muted);
   flex-shrink: 0;
 }
+/* ==========================================================================
+   PATCH v1.2.3 — Focus accentué, logo d'accueil agrandi & boucle d'animation
+   ========================================================================== */
+
+/* Carte active du paramétrage (repasse en gris une fois repliée en .step-done) */
+.step-card {
+  border-color: color-mix(in srgb, var(--accent) 60%, transparent);
+  box-shadow: var(--shadow-sm), 0 0 0 3px var(--accent-soft);
+}
+
+/* Bloc Joueurs mis en avant une fois toutes les options choisies */
+.setup-body:not(:has(.step-card)) .setup-reveal > .card {
+  border-color: color-mix(in srgb, var(--accent) 48%, transparent);
+  box-shadow: var(--shadow-sm), 0 0 0 3px var(--accent-soft);
+}
+
+/* Rappel subtil de la couleur d'accent sur les interactions pertinentes */
+.input:focus,
+.select:focus {
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+.step-done:hover,
+.mode-row:hover,
+.settings-nav-item:hover,
+.step-choice:hover {
+  border-color: color-mix(in srgb, var(--accent) 38%, transparent);
+}
+
+.home-context-btn:not(.home-context-btn--resume) svg {
+  color: var(--accent);
+}
+
+/* Logo d'accueil plus présent + léger halo */
+.home-hero__logo {
+  width: clamp(152px, 42vw, 200px);
+  height: clamp(152px, 42vw, 200px);
+  border-radius: clamp(32px, 8vw, 42px);
+  box-shadow: var(--shadow-lg),
+              0 0 28px color-mix(in srgb, var(--accent) 22%, transparent),
+              0 0 0 1px color-mix(in srgb, var(--accent) 28%, transparent);
+}
+
+/* Boucle de la fléchette dans le triple 20 (cycle de 5 s synchronisé) */
+.home-hero__logo.is-animated .hero-dart {
+  animation: heroDartLoop 5s cubic-bezier(0.16, 0.92, 0.28, 1) infinite both;
+}
+
+.home-hero__logo.is-animated .hero-impact-ring {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: heroRingLoop 5s ease-out infinite both;
+}
+
+.home-hero__logo.is-animated .hero-impact-glow {
+  animation: heroGlowLoop 5s ease-out infinite both;
+}
+
+@keyframes heroDartLoop {
+  0% {
+    opacity: 0;
+    transform: translateY(-280px) scale(1.08);
+    animation-timing-function: cubic-bezier(0.16, 0.92, 0.28, 1);
+  }
+  2.5% {
+    opacity: 1;
+  }
+  9% {
+    opacity: 1;
+    transform: translateY(3px) scale(0.99);
+    animation-timing-function: ease-out;
+  }
+  11.5%, 82% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+    animation-timing-function: ease-in;
+  }
+  90% {
+    opacity: 0;
+    transform: translateY(-20px) scale(0.98);
+  }
+  91%, 100% {
+    opacity: 0;
+    transform: translateY(-280px) scale(1.08);
+  }
+}
+
+@keyframes heroRingLoop {
+  0%, 8% {
+    opacity: 0;
+    transform: scale(0.2);
+  }
+  9.5% {
+    opacity: 0.85;
+    transform: scale(0.35);
+  }
+  22%, 100% {
+    opacity: 0;
+    transform: scale(2.2);
+  }
+}
+
+@keyframes heroGlowLoop {
+  0%, 8% {
+    opacity: 0;
+  }
+  11% {
+    opacity: 0.95;
+  }
+  20%, 82% {
+    opacity: 0.55;
+  }
+  90%, 100% {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .home-hero__logo.is-animated .hero-dart,
+  .home-hero__logo.is-animated .hero-impact-ring,
+  .home-hero__logo.is-animated .hero-impact-glow {
+    animation: none;
+  }
+}
