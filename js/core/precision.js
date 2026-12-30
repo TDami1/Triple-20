@@ -1,5 +1,5 @@
 /* ==========================================================================
-   TRIPLE 20 — Précision (x, y), Barycentre, Groupement & Diagnostic de dérive
+   TRIPLE 20 — Précision (x, y), Barycentre, Groupement & Dérive relative
    ========================================================================== */
 
 export const BOARD_ORDER = [20, 1, 18, 4, 13, 6, 10, 15, 2, 17, 3, 19, 7, 16, 8, 11, 14, 9, 12, 5];
@@ -23,7 +23,21 @@ export const BOARD_RADII = {
 export const OFFICIAL_DOUBLE_OUT_MM = 170;
 export const MIN_DIAGNOSTIC_POINTS = 5;
 
-const PRIMARY_TARGET_IDS = ['T20', 'T19', 'T18', 'T17', 'BULL', 'D20', 'D16', 'D8'];
+// Seuil d'écart relatif (~153 mm) au-delà duquel on ignore un clic (ex. changement volontaire de cible)
+const MAX_RELATIVE_OUTLIER_NORM = 0.9;
+
+const RELATIVE_MODE_IDS = new Set([
+  'aroundTheClock',
+  'bobs27',
+  'shanghai',
+  'halveIt',
+  'sniper',
+  'jdc',
+  'routine',
+  'game121',
+  'catch40'
+]);
+
 const TARGET_CACHE = new Map();
 
 function round3(n) {
@@ -57,7 +71,7 @@ export function denormalizePoint(pt) {
   };
 }
 
-export function sanitizePoints(rawPoints) {
+export function sanitizePoints(rawPoints, maxAbs = 1.6) {
   if (!Array.isArray(rawPoints) || rawPoints.length === 0) return [];
   const out = [];
   for (const pt of rawPoints) {
@@ -65,10 +79,63 @@ export function sanitizePoints(rawPoints) {
     const x = Number(pt[0]);
     const y = Number(pt[1]);
     if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
-    if (Math.abs(x) > 1.6 || Math.abs(y) > 1.6) continue;
+    if (Math.abs(x) > maxAbs || Math.abs(y) > maxAbs) continue;
     out.push([x, y]);
   }
   return out;
+}
+
+/**
+ * Définit le comportement de la vue Précision et du Viseur selon le mode.
+ * - single   : cible unique imposée (100 fléchettes)
+ * - scoring  : diagnostic T20 par défaut + puces utiles + Carte seule
+ * - multi    : Carte seule par défaut + puces discrètes optionnelles
+ * - changing : Carte seule (aucun diagnostic parasite sur la cible) + Viseur si guidé
+ */
+export function getModePrecisionConfig(modeId) {
+  if (modeId === 'hundredDarts') {
+    return {
+      kind: 'single',
+      defaultFocus: 'auto',
+      targets: null,
+      showFocusChips: false,
+      allowRelative: false
+    };
+  }
+  if (modeId === 'x01' || modeId === 'countUp' || modeId === 'gotcha') {
+    return {
+      kind: 'scoring',
+      defaultFocus: 'T20',
+      targets: ['T20', 'T19', 'T18', 'BULL'],
+      showFocusChips: true,
+      allowRelative: false
+    };
+  }
+  if (modeId === 'cricket') {
+    return {
+      kind: 'multi',
+      defaultFocus: 'none',
+      targets: ['T20', 'T19', 'T18', 'T17', 'T16', 'T15', 'BULL'],
+      showFocusChips: true,
+      allowRelative: false
+    };
+  }
+  if (modeId === 'freePlay') {
+    return {
+      kind: 'multi',
+      defaultFocus: 'none',
+      targets: ['T20', 'T19', 'BULL'],
+      showFocusChips: true,
+      allowRelative: false
+    };
+  }
+  return {
+    kind: 'changing',
+    defaultFocus: 'none',
+    targets: [],
+    showFocusChips: false,
+    allowRelative: RELATIVE_MODE_IDS.has(modeId)
+  };
 }
 
 export function normalizedPointToZone(nx, ny) {
@@ -104,7 +171,7 @@ export function getTargetSpec(targetId) {
 
   let spec = null;
 
-  if (key === 'BULL' || key === 'DBULL' || key === 'SBULL') {
+  if (key === 'BULL' || key === 'DBULL' || key === 'SBULL' || key === 'ANY_BULL') {
     spec = {
       id: 'BULL',
       label: 'Bulle',
@@ -114,37 +181,85 @@ export function getTargetSpec(targetId) {
       ring: 'bull',
       cx: 0,
       cy: 0,
-      radius: 0.38
+      radius: 0.38,
+      isSector: false
     };
   } else {
-    const match = /^([TD])(\d{1,2})$/.exec(key);
-    if (match) {
-      const prefix = match[1];
-      const sector = Number(match[2]);
-      const idx = BOARD_ORDER.indexOf(sector);
-      if (idx !== -1) {
-        const isTriple = prefix === 'T';
-        const midR = isTriple
-          ? (BOARD_RADII.tripleIn + BOARD_RADII.tripleOut) / 2
-          : (BOARD_RADII.doubleIn + BOARD_RADII.doubleOut) / 2;
-        const pos = polarNormalized(midR, idx * 18);
-        spec = {
-          id: `${prefix}${sector}`,
-          label: `${prefix}${sector}`,
-          article: 'le ',
-          sector,
-          multiplier: isTriple ? 3 : 2,
-          ring: isTriple ? 'triple' : 'double',
-          cx: pos.x,
-          cy: pos.y,
-          radius: isTriple ? 0.42 : 0.36
-        };
+    const sectorMatch = /^SECTOR_(\d{1,2})$/.exec(key);
+    if (sectorMatch) {
+      const sector = Number(sectorMatch[1]);
+      if (sector === 25) {
+        spec = getTargetSpec('BULL');
+      } else {
+        const idx = BOARD_ORDER.indexOf(sector);
+        if (idx !== -1) {
+          const midR = (BOARD_RADII.tripleOut + BOARD_RADII.doubleIn) / 2;
+          const pos = polarNormalized(midR, idx * 18);
+          spec = {
+            id: `SECTOR_${sector}`,
+            label: String(sector),
+            article: 'le ',
+            sector,
+            multiplier: 0,
+            ring: 'sector',
+            cx: pos.x,
+            cy: pos.y,
+            radius: 0.44,
+            isSector: true
+          };
+        }
+      }
+    } else {
+      const match = /^([SDT])(\d{1,2})$/.exec(key);
+      if (match) {
+        const prefix = match[1];
+        const sector = Number(match[2]);
+        const idx = BOARD_ORDER.indexOf(sector);
+        if (idx !== -1) {
+          const isTriple = prefix === 'T';
+          const isDouble = prefix === 'D';
+          const midR = isTriple
+            ? (BOARD_RADII.tripleIn + BOARD_RADII.tripleOut) / 2
+            : isDouble
+              ? (BOARD_RADII.doubleIn + BOARD_RADII.doubleOut) / 2
+              : (BOARD_RADII.tripleOut + BOARD_RADII.doubleIn) / 2;
+          const pos = polarNormalized(midR, idx * 18);
+          spec = {
+            id: `${prefix}${sector}`,
+            label: `${prefix}${sector}`,
+            article: 'le ',
+            sector,
+            multiplier: isTriple ? 3 : isDouble ? 2 : 1,
+            ring: isTriple ? 'triple' : isDouble ? 'double' : 'single',
+            cx: pos.x,
+            cy: pos.y,
+            radius: isTriple ? 0.42 : isDouble ? 0.36 : 0.44,
+            isSector: prefix === 'S'
+          };
+        }
       }
     }
   }
 
   if (spec) TARGET_CACHE.set(key, spec);
   return spec;
+}
+
+/**
+ * Résout une cible unique depuis `mode.getBoardState(match).suggested`.
+ * Retourne null s'il y a 0 ou plusieurs cibles, ou un anneau complet (ALL_DOUBLE / ALL_TRIPLE).
+ */
+export function resolveSuggestedTarget(suggested) {
+  if (!Array.isArray(suggested) || suggested.length !== 1) return null;
+  const item = String(suggested[0] || '').toUpperCase();
+  if (!item || item === 'ALL_DOUBLE' || item === 'ALL_TRIPLE') return null;
+
+  if (item === 'DBULL' || item === 'SBULL' || item === 'ANY_BULL' || item === 'BULL') {
+    return { id: item, cx: 0, cy: 0, isSector: false };
+  }
+  const spec = getTargetSpec(item);
+  if (!spec) return null;
+  return { id: spec.id, cx: spec.cx, cy: spec.cy, isSector: Boolean(spec.isSector) };
 }
 
 export function getDefaultTargetForMode(modeId, options = {}) {
@@ -161,6 +276,9 @@ function isHitOnTarget(zone, spec) {
   if (!zone || !spec) return false;
   if (spec.id === 'BULL') {
     return zone.ring === 'bull' || zone.ring === 'bullseye';
+  }
+  if (spec.ring === 'sector') {
+    return zone.sector === spec.sector && zone.multiplier >= 1;
   }
   return zone.sector === spec.sector && zone.multiplier === spec.multiplier;
 }
@@ -213,12 +331,17 @@ function getTopSectorTag(sectorMap, targetSector) {
 }
 
 /**
- * Calcule le barycentre, le rayon de groupement et le diagnostic de dérive.
- * @param {Array<[number, number]>} rawPoints Coordonnées normalisées
- * @param {{ focus?: string, preferredTarget?: string|null }} opts
+ * Calcule le barycentre, le rayon de groupement et le diagnostic de dérive sur la cible complète.
+ * En mode 'none' (Carte seule), aucun barycentre ni cercle n'est affiché.
  */
-export function computePrecisionStats(rawPoints, { focus = 'auto', preferredTarget = null } = {}) {
-  const all = sanitizePoints(rawPoints);
+export function computePrecisionStats(rawPoints, {
+  modeId = null,
+  options = null,
+  focus = 'auto',
+  preferredTarget = null
+} = {}) {
+  const config = getModePrecisionConfig(modeId);
+  const all = sanitizePoints(rawPoints, 1.6);
   const total = all.length;
 
   if (total === 0) {
@@ -227,15 +350,27 @@ export function computePrecisionStats(rawPoints, { focus = 'auto', preferredTarg
       sampleCount: 0,
       hasDiagnostic: false,
       minRequired: MIN_DIAGNOSTIC_POINTS,
-      focus: 'all',
+      kind: config.kind,
+      showFocusChips: false,
+      focus: 'none',
       target: null,
       availableTargets: [],
       summary: ''
     };
   }
 
-  const candidateIds = new Set(PRIMARY_TARGET_IDS);
-  if (preferredTarget) candidateIds.add(String(preferredTarget).toUpperCase());
+  const normalizedPref = preferredTarget ? String(preferredTarget).toUpperCase() : null;
+  let candidateIds = [];
+  if (config.kind === 'single') {
+    const pref = normalizedPref !== null
+      ? normalizedPref
+      : (preferredTarget === undefined || preferredTarget === null && !options?.__mixedTargets
+          ? getDefaultTargetForMode(modeId, options)
+          : null);
+    if (pref) candidateIds = [pref];
+  } else if (Array.isArray(config.targets)) {
+    candidateIds = [...config.targets];
+  }
 
   const buckets = new Map();
   const availableTargets = [];
@@ -248,59 +383,94 @@ export function computePrecisionStats(rawPoints, { focus = 'auto', preferredTarg
       availableTargets.push({ id: spec.id, label: spec.label, count: near.length });
     }
   }
-
   availableTargets.sort((a, b) => b.count - a.count);
-  if (availableTargets.length > 5) {
-    availableTargets.length = 5;
-  }
 
-  let resolvedFocus = focus || 'auto';
+  const reqFocus = focus === 'all' ? 'none' : (focus || 'auto');
+  let resolvedFocus = 'none';
   let target = null;
-  let sample = all;
 
-  if (resolvedFocus === 'all') {
+  if (config.kind === 'changing') {
+    resolvedFocus = 'none';
     target = null;
-    sample = all;
-  } else if (resolvedFocus !== 'auto') {
-    const upper = String(resolvedFocus).toUpperCase();
-    const spec = getTargetSpec(upper);
-    if (spec) {
-      target = spec;
-      sample = buckets.has(spec.id) ? buckets.get(spec.id).points : filterNearTarget(all, spec);
-      resolvedFocus = spec.id;
-    } else {
-      resolvedFocus = 'all';
+  } else if (config.kind === 'single') {
+    const singleId = candidateIds[0] || null;
+    if (singleId) {
+      resolvedFocus = singleId;
+      target = getTargetSpec(singleId);
     }
   } else {
-    const prefId = preferredTarget ? String(preferredTarget).toUpperCase() : null;
-    const prefBucket = prefId ? buckets.get(prefId) : null;
-    if (prefBucket && prefBucket.points.length >= MIN_DIAGNOSTIC_POINTS) {
-      target = prefBucket.spec;
-      sample = prefBucket.points;
-      resolvedFocus = target.id;
-    } else if (availableTargets.length > 0) {
-      const top = buckets.get(availableTargets[0].id);
-      target = top.spec;
-      sample = top.points;
-      resolvedFocus = target.id;
-    } else {
+    // scoring ou multi
+    if (reqFocus === 'none') {
+      resolvedFocus = 'none';
       target = null;
-      sample = all;
-      resolvedFocus = 'all';
+    } else if (reqFocus !== 'auto') {
+      const upper = String(reqFocus).toUpperCase();
+      if (candidateIds.includes(upper)) {
+        const spec = getTargetSpec(upper);
+        if (spec) {
+          resolvedFocus = spec.id;
+          target = spec;
+        }
+      }
+    }
+
+    if (reqFocus === 'auto' || (reqFocus !== 'none' && !target)) {
+      if (config.defaultFocus === 'none') {
+        resolvedFocus = 'none';
+        target = null;
+      } else {
+        const defId = normalizedPref || config.defaultFocus;
+        const defBucket = defId ? buckets.get(defId) : null;
+        if (defBucket && defBucket.points.length >= MIN_DIAGNOSTIC_POINTS) {
+          resolvedFocus = defBucket.spec.id;
+          target = defBucket.spec;
+        } else if (availableTargets.length > 0) {
+          const top = buckets.get(availableTargets[0].id);
+          resolvedFocus = top.spec.id;
+          target = top.spec;
+        } else {
+          resolvedFocus = 'none';
+          target = null;
+        }
+      }
     }
   }
 
+  const showFocusChips = Boolean(config.showFocusChips && availableTargets.length > 0);
+
+  if (!target) {
+    let summary = '';
+    if (config.kind === 'scoring' && availableTargets.length === 0) {
+      summary = `Il faut au moins ${MIN_DIAGNOSTIC_POINTS} impacts précis autour d’une cible (T20, T19, T18 ou Bulle) pour afficher le barycentre et le diagnostic.`;
+    }
+    return {
+      total,
+      sampleCount: 0,
+      hasDiagnostic: false,
+      minRequired: MIN_DIAGNOSTIC_POINTS,
+      kind: config.kind,
+      showFocusChips,
+      focus: 'none',
+      target: null,
+      availableTargets,
+      summary
+    };
+  }
+
+  const sample = buckets.has(target.id) ? buckets.get(target.id).points : filterNearTarget(all, target);
+
   if (sample.length < MIN_DIAGNOSTIC_POINTS) {
-    const scopeHint = target ? ` autour de ${target.article}${target.label}` : '';
     return {
       total,
       sampleCount: sample.length,
       hasDiagnostic: false,
       minRequired: MIN_DIAGNOSTIC_POINTS,
+      kind: config.kind,
+      showFocusChips,
       focus: resolvedFocus,
       target,
       availableTargets,
-      summary: `Il faut au moins ${MIN_DIAGNOSTIC_POINTS} impacts précis${scopeHint} pour calculer le barycentre et le diagnostic (${sample.length}/${MIN_DIAGNOSTIC_POINTS}).`
+      summary: `Il faut au moins ${MIN_DIAGNOSTIC_POINTS} impacts précis autour de ${target.article}${target.label} pour calculer le barycentre (${sample.length}/${MIN_DIAGNOSTIC_POINTS}).`
     };
   }
 
@@ -327,26 +497,6 @@ export function computePrecisionStats(rawPoints, { focus = 'auto', preferredTarg
   const r50 = dists[Math.floor((dists.length - 1) * 0.5)] || 0;
   const groupRadiusMm = Math.round(rms * OFFICIAL_DOUBLE_OUT_MM);
   const groupMedianMm = Math.round(r50 * OFFICIAL_DOUBLE_OUT_MM);
-
-  if (!target) {
-    return {
-      total,
-      sampleCount: sample.length,
-      hasDiagnostic: true,
-      focus: 'all',
-      target: null,
-      availableTargets,
-      barycenter: [round3(bx), round3(by)],
-      groupRadius: round3(rms),
-      groupRadiusMm,
-      groupMedianMm,
-      offsetMm: null,
-      offsetLabel: '—',
-      hitRate: null,
-      directions: null,
-      summary: `Groupement global sur ${sample.length} impacts précis (rayon ~${groupRadiusMm} mm). Choisis une cible dès qu’elle rassemble ${MIN_DIAGNOSTIC_POINTS} impacts pour analyser ta dérive.`
-    };
-  }
 
   // Décalage par rapport à la cible
   const dx = bx - target.cx;
@@ -422,6 +572,8 @@ export function computePrecisionStats(rawPoints, { focus = 'auto', preferredTarg
     total,
     sampleCount: sample.length,
     hasDiagnostic: true,
+    kind: config.kind,
+    showFocusChips,
     focus: target.id,
     target,
     availableTargets,
@@ -436,5 +588,131 @@ export function computePrecisionStats(rawPoints, { focus = 'auto', preferredTarg
     hitRate,
     directions,
     summary
+  };
+}
+
+/**
+ * Calcule le barycentre, le groupement et la tendance de dérive relative (dx, dy)
+ * dans le repère de l'écran (haut/bas/gauche/droite), toutes cibles confondues.
+ */
+export function computeRelativeStats(rawRelPoints) {
+  const all = sanitizePoints(rawRelPoints, 2.6);
+  const rawTotal = all.length;
+
+  if (rawTotal === 0) {
+    return {
+      total: 0,
+      sampleCount: 0,
+      outliers: 0,
+      hasDiagnostic: false,
+      minRequired: MIN_DIAGNOSTIC_POINTS,
+      points: [],
+      summary: ''
+    };
+  }
+
+  const inliers = [];
+  for (const pt of all) {
+    if (Math.hypot(pt[0], pt[1]) <= MAX_RELATIVE_OUTLIER_NORM) {
+      inliers.push(pt);
+    }
+  }
+  const outliers = rawTotal - inliers.length;
+
+  if (inliers.length < MIN_DIAGNOSTIC_POINTS) {
+    return {
+      total: rawTotal,
+      sampleCount: inliers.length,
+      outliers,
+      hasDiagnostic: false,
+      minRequired: MIN_DIAGNOSTIC_POINTS,
+      points: inliers,
+      summary: `Il faut au moins ${MIN_DIAGNOSTIC_POINTS} impacts précis sur cible imposée pour afficher le diagnostic (${inliers.length}/${MIN_DIAGNOSTIC_POINTS}).`
+    };
+  }
+
+  let sumX = 0;
+  let sumY = 0;
+  for (const pt of inliers) {
+    sumX += pt[0];
+    sumY += pt[1];
+  }
+  const bx = sumX / inliers.length;
+  const by = sumY / inliers.length;
+
+  let sumSq = 0;
+  const dists = [];
+  const dirCounts = { left: 0, right: 0, up: 0, down: 0 };
+  let dirTotal = 0;
+
+  for (const pt of inliers) {
+    const d = Math.hypot(pt[0] - bx, pt[1] - by);
+    dists.push(d);
+    sumSq += d * d;
+
+    // Ignore les impacts quasi pile au centre (< ~4 mm) pour le calcul directionnel
+    if (Math.hypot(pt[0], pt[1]) >= 0.024) {
+      dirTotal += 1;
+      if (Math.abs(pt[0]) >= Math.abs(pt[1])) {
+        dirCounts[pt[0] < 0 ? 'left' : 'right'] += 1;
+      } else {
+        dirCounts[pt[1] < 0 ? 'up' : 'down'] += 1;
+      }
+    }
+  }
+
+  dists.sort((a, b) => a - b);
+  const rms = Math.sqrt(sumSq / inliers.length);
+  const r50 = dists[Math.floor((dists.length - 1) * 0.5)] || 0;
+  const groupRadiusMm = Math.round(rms * OFFICIAL_DOUBLE_OUT_MM);
+  const groupMedianMm = Math.round(r50 * OFFICIAL_DOUBLE_OUT_MM);
+  const offsetMm = Math.round(Math.hypot(bx, by) * OFFICIAL_DOUBLE_OUT_MM);
+  const offsetInfo = describeOffset(bx, by, offsetMm);
+
+  const dirLabels = {
+    left: 'à gauche',
+    right: 'à droite',
+    up: 'en haut',
+    down: 'en bas'
+  };
+
+  const directions = dirTotal > 0
+    ? ['left', 'right', 'up', 'down']
+        .map((id) => ({
+          id,
+          count: dirCounts[id],
+          pct: Math.round((dirCounts[id] / dirTotal) * 100),
+          text: dirLabels[id]
+        }))
+        .sort((a, b) => b.count - a.count)
+    : [];
+
+  const firstSentence = offsetMm < 6
+    ? 'Ton barycentre est bien centré sur les cibles visées.'
+    : `Barycentre décalé de ~${offsetMm} mm ${offsetInfo.phrase} par rapport aux cibles visées.`;
+
+  let secondSentence = '';
+  if (dirTotal >= 4 && directions.length > 0) {
+    const top1 = directions[0];
+    const top2 = directions[1];
+    secondSentence = top2 && top2.pct >= 22
+      ? ` Tu as surtout tendance à dériver ${top1.text} (${top1.pct} %) et ${top2.text} (${top2.pct} %).`
+      : ` Tu as surtout tendance à dériver ${top1.text} (${top1.pct} %).`;
+  }
+
+  return {
+    total: rawTotal,
+    sampleCount: inliers.length,
+    outliers,
+    hasDiagnostic: true,
+    points: inliers,
+    barycenter: [round3(bx), round3(by)],
+    groupRadius: round3(rms),
+    groupRadiusMm,
+    groupMedianMm,
+    offsetMm,
+    offsetLabel: offsetInfo.short,
+    directions,
+    summary: firstSentence + secondSentence
   };
 }
