@@ -11,6 +11,7 @@ import {
   computeDistribution,
   buildZoneHeatmapData,
   mergeZoneHits,
+  mergeHitPoints,
   formatZoneLabel,
   formatShortDate,
   formatDuration
@@ -20,7 +21,11 @@ import {
   evaluateTrainingGrade,
   TRAINING_GRADES
 } from '../core/training.js';
-import { createHeatmapSVG } from './dartboard.js';
+import {
+  computePrecisionStats,
+  getDefaultTargetForMode
+} from '../core/precision.js';
+import { createHeatmapSVG, createPrecisionHeatmapSVG } from './dartboard.js';
 import { escapeHTML, icon, getSchemaSVG } from './visuals.js';
 
 const overlayStack = [];
@@ -213,7 +218,7 @@ export function renderGradeCardHTML(grade, { modeId = '', kicker = 'Grade obtenu
   );
 }
 
-/* ---------- Blocs Stats partagés (réutilisés par screens.js) ---------- */
+/* ---------- Blocs Stats & Heatmaps partagés (réutilisés par screens.js) ---------- */
 export function renderDistributionHTML(hitsByZone) {
   const d = computeDistribution(hitsByZone);
   if (d.total === 0) {
@@ -240,6 +245,16 @@ export function renderDistributionHTML(hitsByZone) {
   return `<div class="dist-bar">${segments}</div><div class="dist-legend tabular">${legend}</div>`;
 }
 
+export function renderHeatmapModeToggleHTML(activeMode = 'zones', attrName = 'data-hm-mode') {
+  const mode = activeMode === 'precision' ? 'precision' : 'zones';
+  return (
+    `<div class="segmented heatmap-mode-toggle">` +
+      `<button type="button" class="segmented__btn${mode === 'zones' ? ' is-active' : ''}" ${attrName}="zones">Zones</button>` +
+      `<button type="button" class="segmented__btn${mode === 'precision' ? ' is-active' : ''}" ${attrName}="precision">Précision</button>` +
+    `</div>`
+  );
+}
+
 export function renderHeatmapBlockHTML(hitsByZone, { showTopZone = true } = {}) {
   const data = buildZoneHeatmapData(hitsByZone);
   if (data.total === 0) {
@@ -253,6 +268,123 @@ export function renderHeatmapBlockHTML(hitsByZone, { showTopZone = true } = {}) 
       createHeatmapSVG(data) +
       `<div class="heatmap-scale"><span>Peu</span><span class="heatmap-scale__bar"></span><span>Souvent</span></div>` +
       topLine +
+    `</div>`
+  );
+}
+
+export function renderPrecisionHeatmapBlockHTML(hitPoints, precisionStats = null, {
+  totalDarts = 0,
+  precisionEnabled = true,
+  showFocusChips = true,
+  showDiagnostic = true,
+  showOverlay = true,
+  focusAttr = 'data-prec-focus',
+  focus = 'auto',
+  preferredTarget = null,
+  multiHint = ''
+} = {}) {
+  const pts = Array.isArray(hitPoints) ? hitPoints : [];
+
+  if (pts.length === 0) {
+    const title = precisionEnabled ? 'Aucun impact précis enregistré' : 'Suivi de précision désactivé';
+    const desc = precisionEnabled
+      ? 'Sur mobile, maintiens le doigt sur la cible pour utiliser la loupe ; sur PC, clique directement à l’endroit de l’impact.'
+      : 'Active la heatmap de précision dans Paramètres → Confort pour enregistrer les impacts exacts (x, y).';
+    const fallbackNote = totalDarts > 0
+      ? `<span class="text-xs text-faint tabular">${totalDarts} fléchette${totalDarts > 1 ? 's' : ''} visible${totalDarts > 1 ? 's' : ''} dans la vue Zones.</span>`
+      : '';
+    return (
+      `<div class="precision-empty">` +
+        `<strong>${escapeHTML(title)}</strong>` +
+        `<span>${escapeHTML(desc)}</span>` +
+        fallbackNote +
+      `</div>`
+    );
+  }
+
+  const stats = precisionStats || computePrecisionStats(pts, { focus, preferredTarget });
+
+  let focusChipsHTML = '';
+  if (showFocusChips) {
+    const targets = Array.isArray(stats.availableTargets) ? [...stats.availableTargets] : [];
+    if (stats.target && !targets.some((t) => t.id === stats.target.id)) {
+      targets.push({ id: stats.target.id, label: stats.target.label, count: stats.sampleCount });
+    }
+    if (targets.length > 0) {
+      focusChipsHTML =
+        `<div class="precision-focus-row" role="group" aria-label="Cible analysée">` +
+          targets.map((t) =>
+            `<button type="button" class="precision-chip tabular${stats.focus === t.id ? ' is-active' : ''}" ${focusAttr}="${escapeHTML(t.id)}">${escapeHTML(t.label)} (${t.count})</button>`
+          ).join('') +
+          `<button type="button" class="precision-chip${stats.focus === 'all' ? ' is-active' : ''}" ${focusAttr}="all">Global</button>` +
+        `</div>`;
+    }
+  }
+
+  const svgHTML = createPrecisionHeatmapSVG(pts, stats, { showOverlay, showDots: true });
+
+  const legendHTML = showOverlay && stats.hasDiagnostic
+    ? `<div class="heatmap-legend">` +
+        `<span class="heatmap-legend__item"><i class="heatmap-legend__cross" aria-hidden="true"></i>Barycentre</span>` +
+        `<span class="heatmap-legend__item"><i class="heatmap-legend__circle" aria-hidden="true"></i>Groupement</span>` +
+        (stats.target
+          ? `<span class="heatmap-legend__item"><i class="heatmap-legend__target" aria-hidden="true"></i>Cible (${escapeHTML(stats.target.label)})</span>`
+          : '') +
+      `</div>`
+    : '';
+
+  const n = stats.total || pts.length;
+  const countBase = totalDarts > n
+    ? `${n} / ${totalDarts} fléchettes avec impact précis`
+    : `${n} impact${n > 1 ? 's' : ''} précis`;
+  const disabledTag = !precisionEnabled ? ' · suivi désactivé' : '';
+  const countHTML = `<div class="text-xs text-muted tabular">${escapeHTML(countBase + disabledTag)}</div>`;
+
+  let diagHTML = '';
+  if (showDiagnostic) {
+    if (stats.hasDiagnostic) {
+      const boxes = stats.target
+        ? [
+            { label: 'Décalage', value: stats.offsetLabel || 'Centré' },
+            { label: 'Groupement', value: `~${stats.groupRadiusMm} mm` },
+            { label: `Dans ${stats.target.label}`, value: `${stats.hitRate}%` }
+          ]
+        : [
+            { label: 'Groupement', value: `~${stats.groupRadiusMm} mm` },
+            { label: 'Rayon médian', value: `~${stats.groupMedianMm} mm` },
+            { label: 'Impacts', value: String(stats.sampleCount) }
+          ];
+
+      const noteText = stats.target
+        ? `Sur ${stats.sampleCount} impact${stats.sampleCount > 1 ? 's' : ''} autour de ${stats.target.article}${stats.target.label} · échelle indicative (double ext. = 170 mm).`
+        : 'Échelle indicative (double ext. = 170 mm).';
+
+      diagHTML =
+        `<div class="precision-diag">` +
+          `<div class="stats-grid stats-grid--3">` +
+            boxes.map((b) => `<div class="stat-box"><span class="stat-box__val tabular">${escapeHTML(b.value)}</span><span class="stat-box__label">${escapeHTML(b.label)}</span></div>`).join('') +
+          `</div>` +
+          (stats.summary ? `<div class="precision-diag__text">${escapeHTML(stats.summary)}</div>` : '') +
+          `<div class="precision-diag__note">${escapeHTML(noteText)}</div>` +
+        `</div>`;
+    } else if (stats.summary) {
+      diagHTML =
+        `<div class="precision-diag">` +
+          `<div class="precision-diag__text precision-diag__text--muted">${escapeHTML(stats.summary)}</div>` +
+        `</div>`;
+    }
+  } else if (multiHint) {
+    diagHTML = `<div class="precision-diag__note">${escapeHTML(multiHint)}</div>`;
+  }
+
+  return (
+    `<div class="heatmap-wrap">` +
+      focusChipsHTML +
+      svgHTML +
+      `<div class="heatmap-scale"><span>Peu</span><span class="heatmap-scale__bar heatmap-scale__bar--precision"></span><span>Souvent</span></div>` +
+      legendHTML +
+      countHTML +
+      diagHTML +
     `</div>`
   );
 }
@@ -612,23 +744,35 @@ function buildPlayerFilterTabs(players, activeId, attrName) {
   );
 }
 
-function buildMatchStatsContent(summary, mode, selectedPlayerId) {
+function buildMatchStatsContent(summary, mode, selectedPlayerId, {
+  heatmapMode = 'zones',
+  precisionFocus = 'auto',
+  precisionEnabled = true
+} = {}) {
   const players = summary.players || [];
   const multi = players.length > 1;
   const activeId = selectedPlayerId || (multi ? 'ALL' : players[0]?.id);
+  const isAllMulti = Boolean(activeId === 'ALL' && multi);
 
   let hits = {};
+  const hitPoints = [];
+  let totalDarts = 0;
   let headerMeta = '';
   let statsCards = '';
 
-  if (activeId === 'ALL' && multi) {
-    for (const p of players) mergeZoneHits(hits, p.hitsByZone);
-    const totalDarts = players.reduce((acc, p) => acc + (Number(p.dartsThrown) || 0), 0);
+  if (isAllMulti) {
+    for (const p of players) {
+      mergeZoneHits(hits, p.hitsByZone);
+      mergeHitPoints(hitPoints, p.hitPoints);
+      totalDarts += Number(p.dartsThrown) || 0;
+    }
     headerMeta = `<div class="text-xs text-muted">Cumul de tous les joueurs · <strong class="tabular">${totalDarts}</strong> fléchettes</div>`;
   } else {
     const pl = players.find((p) => p.id === activeId) || players[0];
     if (pl) {
       hits = pl.hitsByZone || {};
+      mergeHitPoints(hitPoints, pl.hitPoints);
+      totalDarts = Number(pl.dartsThrown) || 0;
       const boxes = buildPlayerMatchStatBoxes(summary.modeId, pl, mode);
       statsCards =
         `<div class="stats-grid">` +
@@ -637,13 +781,34 @@ function buildMatchStatsContent(summary, mode, selectedPlayerId) {
     }
   }
 
+  const canTogglePrecision = Boolean(precisionEnabled || hitPoints.length > 0);
+  const effectiveMode = canTogglePrecision && heatmapMode === 'precision' ? 'precision' : 'zones';
+  const heatmapBody = effectiveMode === 'precision'
+    ? renderPrecisionHeatmapBlockHTML(hitPoints, null, {
+        totalDarts,
+        precisionEnabled,
+        showFocusChips: !isAllMulti,
+        showDiagnostic: !isAllMulti,
+        showOverlay: !isAllMulti,
+        focus: precisionFocus,
+        preferredTarget: getDefaultTargetForMode(summary.modeId, summary.options),
+        multiHint: 'Sélectionne un joueur ci-dessus pour afficher son barycentre et son diagnostic.'
+      })
+    : renderHeatmapBlockHTML(hits);
+
   return (
     `<div class="stack-md">` +
       buildPlayerFilterTabs(players, activeId, 'data-stat-player') +
       headerMeta +
       statsCards +
       `<div class="stack-xs"><div class="section-title" style="margin-bottom:2px;">Répartition des zones</div>${renderDistributionHTML(hits)}</div>` +
-      `<div class="stack-xs"><div class="section-title" style="margin-bottom:2px;">Carte de chaleur</div>${renderHeatmapBlockHTML(hits)}</div>` +
+      `<div class="stack-xs">` +
+        `<div class="heatmap-head">` +
+          `<div class="section-title" style="margin-bottom:0;">Carte de chaleur</div>` +
+          (canTogglePrecision ? renderHeatmapModeToggleHTML(effectiveMode) : '') +
+        `</div>` +
+        heatmapBody +
+      `</div>` +
     `</div>`
   );
 }
@@ -786,7 +951,13 @@ function buildPlayerMatchStatBoxes(modeId, pl, mode) {
 }
 
 /* ---------- Modale Stats du match (en cours ou depuis l'historique) ---------- */
-export function openMatchStatsModal({ summary, mode = null, title = 'Statistiques du match', isLive = false }) {
+export function openMatchStatsModal({
+  summary,
+  mode = null,
+  title = 'Statistiques du match',
+  isLive = false,
+  precisionEnabled = true
+}) {
   if (!summary) return;
   const id = 'match-stats';
   const isSolo = (summary.players || []).length <= 1;
@@ -800,6 +971,8 @@ export function openMatchStatsModal({ summary, mode = null, title = 'Statistique
   const defaultPlayer = isSolo ? summary.players?.[0]?.id : 'ALL';
   let selectedStatPlayer = defaultPlayer;
   let selectedTurnPlayer = defaultPlayer;
+  let heatmapMode = 'zones';
+  let precisionFocus = 'auto';
 
   const backdrop = createModalBackdrop({
     title,
@@ -829,7 +1002,11 @@ export function openMatchStatsModal({ summary, mode = null, title = 'Statistique
     } else if (activeTab === 'turns') {
       content = buildTurnsHistoryContent(summary, selectedTurnPlayer, { reverse: isLive });
     } else {
-      content = buildMatchStatsContent(summary, mode, selectedStatPlayer);
+      content = buildMatchStatsContent(summary, mode, selectedStatPlayer, {
+        heatmapMode,
+        precisionFocus,
+        precisionEnabled
+      });
     }
 
     const prevTabs = body.querySelector('.tabs');
@@ -860,12 +1037,25 @@ export function openMatchStatsModal({ summary, mode = null, title = 'Statistique
     const pBtn = e.target.closest('[data-stat-player]');
     if (pBtn) {
       selectedStatPlayer = pBtn.dataset.statPlayer;
+      precisionFocus = 'auto';
       render();
       return;
     }
     const tBtn = e.target.closest('[data-turn-player]');
     if (tBtn) {
       selectedTurnPlayer = tBtn.dataset.turnPlayer;
+      render();
+      return;
+    }
+    const hmBtn = e.target.closest('[data-hm-mode]');
+    if (hmBtn) {
+      heatmapMode = hmBtn.dataset.hmMode === 'precision' ? 'precision' : 'zones';
+      render();
+      return;
+    }
+    const pfBtn = e.target.closest('[data-prec-focus]');
+    if (pfBtn) {
+      precisionFocus = pfBtn.dataset.precFocus || 'auto';
       render();
     }
   });
@@ -879,7 +1069,13 @@ export function openMatchStatsModal({ summary, mode = null, title = 'Statistique
 }
 
 /* ---------- Écran de fin de match (2 boutons : Accueil & Revanche / Refaire) ---------- */
-export function openEndMatchModal({ summary, mode = null, onHome, onRematch }) {
+export function openEndMatchModal({
+  summary,
+  mode = null,
+  precisionEnabled = true,
+  onHome,
+  onRematch
+}) {
   if (!summary) return;
   const id = 'end-match';
   let activeTab = 'ranking'; // 'ranking' | 'turns' | 'stats'
@@ -893,6 +1089,8 @@ export function openEndMatchModal({ summary, mode = null, onHome, onRematch }) {
   const defaultPlayer = isSolo ? summary.players?.[0]?.id : 'ALL';
   let selectedStatPlayer = defaultPlayer;
   let selectedTurnPlayer = defaultPlayer;
+  let heatmapMode = 'zones';
+  let precisionFocus = 'auto';
 
   const winners = (summary.rankings || []).filter((r) => r.isWinner);
   let headline = 'Partie terminée';
@@ -956,7 +1154,11 @@ export function openEndMatchModal({ summary, mode = null, onHome, onRematch }) {
     } else if (activeTab === 'turns') {
       content = buildTurnsHistoryContent(summary, selectedTurnPlayer, { reverse: false });
     } else {
-      content = buildMatchStatsContent(summary, mode, selectedStatPlayer);
+      content = buildMatchStatsContent(summary, mode, selectedStatPlayer, {
+        heatmapMode,
+        precisionFocus,
+        precisionEnabled
+      });
     }
 
     const prevTabs = body.querySelector('.tabs');
@@ -991,12 +1193,25 @@ export function openEndMatchModal({ summary, mode = null, onHome, onRematch }) {
     const pBtn = e.target.closest('[data-stat-player]');
     if (pBtn) {
       selectedStatPlayer = pBtn.dataset.statPlayer;
+      precisionFocus = 'auto';
       render();
       return;
     }
     const tBtn = e.target.closest('[data-turn-player]');
     if (tBtn) {
       selectedTurnPlayer = tBtn.dataset.turnPlayer;
+      render();
+      return;
+    }
+    const hmBtn = e.target.closest('[data-hm-mode]');
+    if (hmBtn) {
+      heatmapMode = hmBtn.dataset.hmMode === 'precision' ? 'precision' : 'zones';
+      render();
+      return;
+    }
+    const pfBtn = e.target.closest('[data-prec-focus]');
+    if (pfBtn) {
+      precisionFocus = pfBtn.dataset.precFocus || 'auto';
       render();
     }
   });
