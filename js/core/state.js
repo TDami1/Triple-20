@@ -25,6 +25,21 @@ function deepClone(obj) {
   return JSON.parse(JSON.stringify(obj));
 }
 
+function ensureMatchShape(match) {
+  if (!match || typeof match !== 'object') return match;
+  if (!Array.isArray(match.turnHistory)) {
+    match.turnHistory = [];
+  }
+  if (Array.isArray(match.players)) {
+    for (const pl of match.players) {
+      if (pl && !Array.isArray(pl.hitPoints)) {
+        pl.hitPoints = [];
+      }
+    }
+  }
+  return match;
+}
+
 /* ---------- Utilitaires fléchettes ---------- */
 export function createDart(sector, multiplier, ring = null) {
   const sec = Number(sector) || 0;
@@ -78,10 +93,7 @@ export function canUndo() {
 
 export function restoreMatch(savedBundle) {
   if (!savedBundle || !savedBundle.match) return null;
-  currentMatch = deepClone(savedBundle.match);
-  if (!Array.isArray(currentMatch.turnHistory)) {
-    currentMatch.turnHistory = [];
-  }
+  currentMatch = ensureMatchShape(deepClone(savedBundle.match));
   undoStack = Array.isArray(savedBundle.undoStack) ? deepClone(savedBundle.undoStack) : [];
   return currentMatch;
 }
@@ -211,7 +223,8 @@ export function startNewMatch(mode, { players, options = {}, isTeams = false, te
     inputMode: p.inputMode === 'keypad' ? 'keypad' : 'board',
     checkoutAssist: p.checkoutAssist !== false,
     dartsThrown: 0,
-    hitsByZone: {}
+    hitsByZone: {},
+    hitPoints: []
   }));
 
   const useTeams = Boolean(isTeams && mode.supportsTeams && normalizedPlayers.length >= 2);
@@ -306,9 +319,19 @@ export function recordDart(mode, dart) {
     slotClass: '',
     slotLabel: null
   };
+  delete entry.point;
 
   player.dartsThrown += 1;
   player.hitsByZone[dart.code] = (player.hitsByZone[dart.code] || 0) + 1;
+
+  if (Array.isArray(dart.point) && dart.point.length >= 2) {
+    const px = Number(dart.point[0]);
+    const py = Number(dart.point[1]);
+    if (Number.isFinite(px) && Number.isFinite(py)) {
+      if (!Array.isArray(player.hitPoints)) player.hitPoints = [];
+      player.hitPoints.push([px, py]);
+    }
+  }
 
   currentMatch.turn.darts.push(entry);
 
@@ -440,10 +463,7 @@ export function finishMatchEarly(mode) {
 /* ---------- Annulation (Undo complet) ---------- */
 export function undoLastAction() {
   if (undoStack.length === 0) return null;
-  currentMatch = undoStack.pop();
-  if (!Array.isArray(currentMatch.turnHistory)) {
-    currentMatch.turnHistory = [];
-  }
+  currentMatch = ensureMatchShape(undoStack.pop());
   persistMatch();
   return currentMatch;
 }
@@ -473,6 +493,9 @@ export function buildMatchSummary(mode, match = currentMatch) {
     const actor = getActorForPlayer(pl.id, match);
     const actorId = actor ? actor.id : pl.id;
     const display = actor ? mode.getActorDisplay(match, actor) : { score: '—' };
+    const hitPoints = Array.isArray(pl.hitPoints) && pl.hitPoints.length > 0
+      ? deepClone(pl.hitPoints)
+      : [];
     return {
       id: pl.id,
       profileId: pl.profileId,
@@ -487,6 +510,7 @@ export function buildMatchSummary(mode, match = currentMatch) {
       displayScore: String(display.score ?? '—'),
       dartsThrown: pl.dartsThrown,
       hitsByZone: deepClone(pl.hitsByZone),
+      ...(hitPoints.length > 0 ? { hitPoints } : {}),
       modeStats: mode.getPlayerMatchStats(match, pl) || {}
     };
   });
