@@ -3,6 +3,7 @@
    ========================================================================== */
 
 import { isTrainingMode, evaluateTrainingGrade } from './training.js';
+import { computePrecisionStats, getDefaultTargetForMode } from './precision.js';
 
 export function classifyZone(code) {
   if (!code || code === 'MISS') return 'miss';
@@ -28,6 +29,19 @@ export function mergeZoneHits(target, source) {
     if (val > 0) {
       target[zone] = (target[zone] || 0) + val;
     }
+  }
+  return target;
+}
+
+export function mergeHitPoints(target, source) {
+  if (!Array.isArray(source) || source.length === 0) return target;
+  for (const pt of source) {
+    if (!Array.isArray(pt) || pt.length < 2) continue;
+    const x = Number(pt[0]);
+    const y = Number(pt[1]);
+    if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
+    if (Math.abs(x) > 1.6 || Math.abs(y) > 1.6) continue;
+    target.push([x, y]);
   }
   return target;
 }
@@ -157,8 +171,9 @@ export function getProfileSummary(history, profileId) {
  * @param {string} profileId
  * @param {string} modeId
  * @param {'all'|'10'|'1'} heatmapScope
+ * @param {string} precisionFocus Cible d'analyse ('auto', 'all', 'T20', 'BULL', etc.)
  */
-export function computeProfileModeStats(history, profileId, modeId, heatmapScope = 'all') {
+export function computeProfileModeStats(history, profileId, modeId, heatmapScope = 'all', precisionFocus = 'auto') {
   const entries = [];
   for (const entry of history) {
     if (entry.recordStats === false || entry.modeId !== modeId) continue;
@@ -210,15 +225,36 @@ export function computeProfileModeStats(history, profileId, modeId, heatmapScope
     }
   }
 
-  // Répartition et heatmap filtrées selon la portée demandée
+  // Répartition, heatmap par zones et impacts précis filtrés selon la portée demandée
   const sliceCount = heatmapScope === '1' ? 1 : heatmapScope === '10' ? 10 : entries.length;
+  const scopedLimit = Math.min(sliceCount, entries.length);
   const scopedHits = {};
-  for (let i = 0; i < Math.min(sliceCount, entries.length); i++) {
+  const scopedPoints = [];
+
+  for (let i = 0; i < scopedLimit; i++) {
     mergeZoneHits(scopedHits, entries[i].player.hitsByZone);
+  }
+  for (let i = scopedLimit - 1; i >= 0; i--) {
+    mergeHitPoints(scopedPoints, entries[i].player.hitPoints);
+  }
+
+  let preferredTarget = null;
+  if (modeId === 'hundredDarts') {
+    const targets = new Set();
+    for (let i = 0; i < scopedLimit; i++) {
+      const t = Number(entries[i].entry.options?.target);
+      if (Number.isFinite(t) && t > 0) targets.add(t);
+    }
+    if (targets.size === 1) {
+      preferredTarget = getDefaultTargetForMode(modeId, { target: Array.from(targets)[0] });
+    }
+  } else {
+    preferredTarget = getDefaultTargetForMode(modeId, entries[0]?.entry?.options);
   }
 
   const distribution = computeDistribution(scopedHits);
   const heatmap = buildZoneHeatmapData(scopedHits);
+  const precision = computePrecisionStats(scopedPoints, { focus: precisionFocus, preferredTarget });
 
   // Ordre chronologique (ancien -> récent) pour les courbes d'évolution
   const chrono = [...entries].reverse();
@@ -240,6 +276,8 @@ export function computeProfileModeStats(history, profileId, modeId, heatmapScope
     lastGrade,
     distribution,
     heatmap,
+    hitPoints: scopedPoints,
+    precision,
     specific,
     trend
   };
