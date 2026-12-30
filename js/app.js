@@ -266,8 +266,7 @@ function renderCurrentScreen() {
 
 /* ---------- Écrans hors-jeu ---------- */
 function renderHome() {
-  const animateHero = Boolean(settings.animationsEnabled && !hasPlayedHeroAnim);
-  hasPlayedHeroAnim = true;
+  const animateHero = Boolean(settings.animationsEnabled);
 
   renderHomeScreen(getScreenEl('home'), {
     activeMatch: loadActiveMatch(),
