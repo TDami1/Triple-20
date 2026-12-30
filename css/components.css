@@ -1596,6 +1596,8 @@
 .turn-row__result {
   font-size: 0.7rem;
   font-weight: 600;
+  color: var(--text-muted);
+}
 
 /* ==========================================================================
    PATCH v1.2 — Accueil épuré, modes aérés, setup progressif & paramètres
@@ -2192,6 +2194,4 @@
 .settings-nav-item__chev {
   color: var(--text-muted);
   flex-shrink: 0;
-}
-  color: var(--text-muted);
 }
