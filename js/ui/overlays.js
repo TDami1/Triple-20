@@ -498,10 +498,28 @@ export function openBullOffModal({
 }
 
 /* ---------- Contenu Stats, Heatmap & Historique des volées ---------- */
+function restoreTabsScroll(container, prevKey, prevScrollLeft) {
+  const tabs = container.querySelector('.tabs');
+  if (!tabs) return;
+  if (prevKey && tabs.dataset.tabsKey !== prevKey) return;
+  tabs.scrollLeft = prevScrollLeft;
+
+  const active = tabs.querySelector('.tab.is-active');
+  if (!active) return;
+  const tabsRect = tabs.getBoundingClientRect();
+  if (tabsRect.width === 0) return;
+  const activeRect = active.getBoundingClientRect();
+  if (activeRect.left < tabsRect.left) {
+    tabs.scrollLeft -= (tabsRect.left - activeRect.left + 8);
+  } else if (activeRect.right > tabsRect.right) {
+    tabs.scrollLeft += (activeRect.right - tabsRect.right + 8);
+  }
+}
+
 function buildPlayerFilterTabs(players, activeId, attrName) {
   if (!players || players.length <= 1) return '';
   return (
-    `<div class="tabs" style="margin-bottom:8px;">` +
+    `<div class="tabs" style="margin-bottom:8px;" data-tabs-key="${escapeHTML(attrName)}">` +
       `<button type="button" class="tab${activeId === 'ALL' ? ' is-active' : ''}" ${attrName}="ALL">Tous</button>` +
       players.map((p) =>
         `<button type="button" class="tab${activeId === p.id ? ' is-active' : ''}" ${attrName}="${escapeHTML(p.id)}">${escapeHTML(p.emoji)} ${escapeHTML(p.name)}</button>`
@@ -720,6 +738,10 @@ export function openMatchStatsModal({ summary, mode = null, title = 'Statistique
       content = buildMatchStatsContent(summary, mode, selectedStatPlayer);
     }
 
+    const prevTabs = body.querySelector('.tabs');
+    const prevTabsKey = prevTabs?.dataset.tabsKey || null;
+    const prevTabsScroll = prevTabs ? prevTabs.scrollLeft : 0;
+
     body.innerHTML =
       `<div class="stack-md">` +
         `<div class="text-xs text-muted">${escapeHTML(metaLine)}${summary.recordStats === false ? ' · <span class="pill">Hors-stats</span>' : ''}</div>` +
@@ -730,6 +752,8 @@ export function openMatchStatsModal({ summary, mode = null, title = 'Statistique
         `</div>` +
         content +
       `</div>`;
+
+    restoreTabsScroll(body, prevTabsKey, prevTabsScroll);
   }
 
   body.addEventListener('click', (e) => {
@@ -820,6 +844,10 @@ export function openEndMatchModal({ summary, mode = null, onHome, onRematch }) {
       content = buildMatchStatsContent(summary, mode, selectedStatPlayer);
     }
 
+    const prevTabs = body.querySelector('.tabs');
+    const prevTabsKey = prevTabs?.dataset.tabsKey || null;
+    const prevTabsScroll = prevTabs ? prevTabs.scrollLeft : 0;
+
     body.innerHTML =
       `<div class="stack-md">` +
         `<div class="text-center stack-xs" style="padding:4px 0 2px;">` +
@@ -834,6 +862,8 @@ export function openEndMatchModal({ summary, mode = null, onHome, onRematch }) {
         `</div>` +
         content +
       `</div>`;
+
+    restoreTabsScroll(body, prevTabsKey, prevTabsScroll);
   }
 
   body.addEventListener('click', (e) => {
