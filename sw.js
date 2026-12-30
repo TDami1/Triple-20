@@ -1,4 +1,4 @@
-const CACHE_NAME = 'triple20-v1.2.1';
+const CACHE_NAME = 'triple20-v1.2.2';
 
 const PRECACHE_ASSETS = [
   './',
