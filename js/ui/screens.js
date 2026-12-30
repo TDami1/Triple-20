@@ -52,6 +52,24 @@ function detectStandalone() {
   );
 }
 
+function restoreTabsScroll(container, prevKey, prevScrollLeft) {
+  const tabs = container.querySelector('.tabs');
+  if (!tabs) return;
+  if (prevKey && tabs.dataset.tabsKey !== prevKey) return;
+  tabs.scrollLeft = prevScrollLeft;
+
+  const active = tabs.querySelector('.tab.is-active');
+  if (!active) return;
+  const tabsRect = tabs.getBoundingClientRect();
+  if (tabsRect.width === 0) return;
+  const activeRect = active.getBoundingClientRect();
+  if (activeRect.left < tabsRect.left) {
+    tabs.scrollLeft -= (tabsRect.left - activeRect.left + 8);
+  } else if (activeRect.right > tabsRect.right) {
+    tabs.scrollLeft += (activeRect.right - tabsRect.right + 8);
+  }
+}
+
 function pageHeaderHTML({ title, backAction = 'back', rightHTML = '' }) {
   return (
     `<header class="page-header">` +
