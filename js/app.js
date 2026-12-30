@@ -89,8 +89,11 @@ const LOUPE_HINT_KEY = 'triple20_loupe_hint_seen_v1';
 /* ---------- État global UI ---------- */
 let settings = loadSettings();
 let currentScreen = 'home';
+let hasPlayedHeroAnim = false;
 let modesCategory = 'all';
 let setupDraft = null;
+let setupTokenCounter = 0;
+let settingsSection = null;
 let profilesUI = {
   activeTab: 'profiles',
   selectedProfileId: null,
@@ -213,6 +216,10 @@ function navigate(screenName, { scrollTop = true } = {}) {
     unmountGameShell();
   }
 
+  if (screenName === 'settings' && currentScreen !== 'settings') {
+    settingsSection = null;
+  }
+
   currentScreen = screenName;
   const appEl = document.getElementById('app');
   if (appEl) appEl.dataset.screen = screenName;
@@ -259,11 +266,14 @@ function renderCurrentScreen() {
 
 /* ---------- Écrans hors-jeu ---------- */
 function renderHome() {
+  const animateHero = Boolean(settings.animationsEnabled && !hasPlayedHeroAnim);
+  hasPlayedHeroAnim = true;
+
   renderHomeScreen(getScreenEl('home'), {
     activeMatch: loadActiveMatch(),
     lastConfig: loadLastConfig(),
     modes: getAllModes(),
-    profiles: loadProfiles(),
+    animateHero,
     onResume: () => {
       const saved = loadActiveMatch();
       if (!saved?.match) {
@@ -352,6 +362,7 @@ function initSetupDraft(mode) {
 
   const savedOptions = last && last.modeId === mode.id ? (last.options || {}) : {};
   setupDraft = {
+    _token: ++setupTokenCounter,
     modeId: mode.id,
     options: { ...(mode.defaultOptions || {}), ...savedOptions },
     players,
@@ -559,6 +570,14 @@ function renderProfiles() {
 function renderSettings() {
   renderSettingsScreen(getScreenEl('settings'), {
     settings,
+    activeSection: settingsSection,
+    isStandalone: isStandalonePWA(),
+    onSelectSection: (section) => {
+      settingsSection = section;
+      const el = getScreenEl('settings');
+      if (el) el.scrollTop = 0;
+      renderSettings();
+    },
     onChangeSettings: handleChangeSettings,
     onTestVoice: () => {
       const sample = settings.voiceLang === 'en-US'
@@ -615,6 +634,7 @@ function renderSettings() {
           clearMatch();
           applySettings(loadSettings());
           setupDraft = null;
+          settingsSection = null;
           profilesUI = { activeTab: 'profiles', selectedProfileId: null, selectedModeId: null, heatmapScope: 'all' };
           showToast('Application réinitialisée.', 'info');
           navigate('home');
@@ -791,7 +811,8 @@ function mountGameShell() {
     nextBtn: container.querySelector('#g-next-btn'),
     dartboard,
     keypad,
-    lastPlayerId: null
+    lastPlayerId: null,
+    skipNextSwitch: false
   };
 }
 
@@ -841,6 +862,14 @@ function renderGame() {
   const activePlayer = getActivePlayer(match);
   if (!activeActor || !activePlayer) return;
 
+  const isSwitching = Boolean(
+    settings.animationsEnabled &&
+    !gameShell.skipNextSwitch &&
+    gameShell.lastPlayerId !== null &&
+    gameShell.lastPlayerId !== activePlayer.id
+  );
+  gameShell.skipNextSwitch = false;
+
   // Barre supérieure
   gameShell.titleEl.textContent = mode.name;
   gameShell.subEl.textContent = mode.getSubtitle(match) || '';
@@ -866,7 +895,7 @@ function renderGame() {
     : '';
 
   const activeCardHTML =
-    `<div class="active-card" style="--player-color:${escapeHTML(activeActor.color)};">` +
+    `<div class="active-card${isSwitching ? ' is-switching' : ''}" style="--player-color:${escapeHTML(activeActor.color)};">` +
       `<div class="active-card__left">` +
         `<span class="avatar" style="--player-color:${escapeHTML(activePlayer.color)}">${escapeHTML(activePlayer.emoji)}</span>` +
         `<div style="min-width:0;">` +
@@ -1073,7 +1102,10 @@ function handleUndo() {
   if (!prev) return;
   playSound('undo');
   vibrate('tap');
-  if (gameShell) gameShell.fxLayer.innerHTML = '';
+  if (gameShell) {
+    gameShell.fxLayer.innerHTML = '';
+    gameShell.skipNextSwitch = true;
+  }
   renderGame();
 }
 
