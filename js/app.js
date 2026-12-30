@@ -57,6 +57,9 @@ import { createKeypad } from './ui/keypad.js';
 import { escapeHTML, icon } from './ui/visuals.js';
 
 import {
+  setOverlayChangeListener,
+  dismissTopOverlay,
+  hasOpenOverlay,
   closeAllOverlays,
   showToast,
   openConfirmModal,
@@ -84,12 +87,12 @@ import {
   getModeById
 } from './modes/registry.js';
 
+const APP_VERSION = '2.1.0';
 const LOUPE_HINT_KEY = 'triple20_loupe_hint_seen_v1';
 
 /* ---------- État global UI ---------- */
 let settings = loadSettings();
 let currentScreen = 'home';
-let hasPlayedHeroAnim = false;
 let modesCategory = 'all';
 let setupDraft = null;
 let setupTokenCounter = 0;
@@ -103,6 +106,17 @@ let profilesUI = {
 
 let wakeLockSentinel = null;
 let gameShell = null;
+
+// État Service Worker / mises à jour
+let swRegistration = null;
+let updateAvailable = false;
+let autoActivatePending = false;
+let isReloadingForSW = false;
+
+// Garde d'historique pour le bouton / geste Retour Android
+let historyGuardActive = false;
+let historyPopPending = false;
+let historyPopTimer = null;
 
 const SCREENS = ['home', 'modes', 'setup', 'game', 'profiles', 'settings'];
 
@@ -124,6 +138,81 @@ function markLoupeHintSeen() {
   } catch { /* ignoré */ }
   if (gameShell?.loupeHintEl) {
     gameShell.loupeHintEl.classList.add('is-hidden');
+  }
+}
+
+/* ---------- Bouton / geste Retour Android ---------- */
+function isAtNavigationRoot() {
+  return currentScreen === 'home' && !hasOpenOverlay();
+}
+
+function syncHistoryGuard() {
+  if (typeof window.history?.pushState !== 'function') return;
+  if (historyPopTimer) {
+    window.clearTimeout(historyPopTimer);
+    historyPopTimer = null;
+  }
+
+  const atRoot = isAtNavigationRoot();
+  if (!atRoot && !historyGuardActive) {
+    try {
+      window.history.pushState({ t20: 'guard' }, '');
+      historyGuardActive = true;
+    } catch { /* ignoré */ }
+  } else if (atRoot && historyGuardActive && !historyPopPending) {
+    historyPopTimer = window.setTimeout(() => {
+      historyPopTimer = null;
+      if (isAtNavigationRoot() && historyGuardActive && !historyPopPending) {
+        historyPopPending = true;
+        try {
+          window.history.back();
+        } catch {
+          historyPopPending = false;
+          historyGuardActive = false;
+        }
+      }
+    }, 0);
+  }
+}
+
+function handlePopState() {
+  if (historyPopPending) {
+    historyPopPending = false;
+    historyGuardActive = false;
+    syncHistoryGuard();
+    return;
+  }
+
+  historyGuardActive = false;
+
+  if (hasOpenOverlay()) {
+    dismissTopOverlay();
+    syncHistoryGuard();
+    return;
+  }
+
+  if (currentScreen === 'settings' && settingsSection !== null) {
+    settingsSection = null;
+    const el = getScreenEl('settings');
+    if (el) el.scrollTop = 0;
+    renderSettings();
+    syncHistoryGuard();
+    return;
+  }
+
+  if (currentScreen === 'setup') {
+    navigate('modes');
+    return;
+  }
+
+  if (currentScreen === 'modes' || currentScreen === 'profiles' || currentScreen === 'settings') {
+    navigate('home');
+    return;
+  }
+
+  if (currentScreen === 'game') {
+    openInGameMenu();
+    syncHistoryGuard();
   }
 }
 
@@ -237,6 +326,7 @@ function navigate(screenName, { scrollTop = true } = {}) {
 
   syncWakeLock();
   renderCurrentScreen();
+  syncHistoryGuard();
 }
 
 function renderCurrentScreen() {
@@ -273,6 +363,9 @@ function renderHome() {
     lastConfig: loadLastConfig(),
     modes: getAllModes(),
     animateHero,
+    appVersion: APP_VERSION,
+    updateAvailable,
+    onVersionClick: handleVersionClick,
     onResume: () => {
       const saved = loadActiveMatch();
       if (!saved?.match) {
@@ -712,6 +805,7 @@ function launchMatch(mode, config) {
   if (currentScreen === 'game') {
     unmountGameShell();
     renderGame();
+    syncHistoryGuard();
   } else {
     navigate('game');
   }
@@ -1046,7 +1140,6 @@ function handleDartInput(dart) {
   else if (dart.ring === 'double') vibrate('double');
   else vibrate('tap');
 
-  // Animation graduée pour chaque flèche (sans jamais bloquer la saisie)
   let fx = res.fx;
   if (!fx) {
     if (dart.ring === 'bullseye') fx = { text: 'BULL · 50', variant: 'bull' };
@@ -1305,7 +1398,96 @@ function openInGameMenu() {
   });
 }
 
-/* ---------- Service Worker & Initialisation ---------- */
+/* ---------- Service Worker & Mises à jour ---------- */
+function syncHomeVersionButton() {
+  const btn = getScreenEl('home')?.querySelector('[data-home-act="version"]');
+  if (!btn) return;
+  btn.classList.toggle('is-update', updateAvailable);
+  if (updateAvailable) {
+    btn.setAttribute('aria-label', `Mise à jour disponible, version actuelle ${APP_VERSION}`);
+    btn.innerHTML = `<span class="home-version__dot" aria-hidden="true"></span><span>Mise à jour dispo · Recharger</span>`;
+  } else {
+    btn.setAttribute('aria-label', `Version ${APP_VERSION}, toucher pour vérifier et recharger`);
+    btn.innerHTML = `<span>v${APP_VERSION}</span>`;
+  }
+}
+
+function markUpdateAvailable() {
+  if (updateAvailable || autoActivatePending) return;
+  updateAvailable = true;
+  syncHomeVersionButton();
+  showToast(
+    currentScreen === 'home'
+      ? 'Mise à jour prête — touche « Mettre à jour » en bas.'
+      : 'Mise à jour prête (disponible en bas de l’accueil).',
+    'info',
+    3200
+  );
+}
+
+function activateWaitingAndReload(worker) {
+  if (!worker) {
+    window.location.reload();
+    return;
+  }
+  autoActivatePending = true;
+  showToast('Application de la mise à jour…', 'info', 2000);
+  worker.postMessage({ type: 'SKIP_WAITING' });
+  window.setTimeout(() => {
+    if (!isReloadingForSW) {
+      isReloadingForSW = true;
+      window.location.reload();
+    }
+  }, 1200);
+}
+
+async function handleVersionClick() {
+  if (swRegistration?.waiting) {
+    activateWaitingAndReload(swRegistration.waiting);
+    return;
+  }
+
+  if (!navigator.onLine) {
+    showToast(`Hors ligne · v${APP_VERSION}`, 'info');
+    return;
+  }
+
+  if (swRegistration) {
+    showToast('Vérification des mises à jour…', 'info', 1600);
+    try {
+      await swRegistration.update();
+      if (swRegistration.waiting) {
+        activateWaitingAndReload(swRegistration.waiting);
+        return;
+      }
+      if (swRegistration.installing) {
+        autoActivatePending = true;
+        showToast('Mise à jour trouvée, installation…', 'info', 2500);
+        const installing = swRegistration.installing;
+        installing.addEventListener('statechange', () => {
+          if (installing.state === 'installed' && navigator.serviceWorker.controller) {
+            activateWaitingAndReload(installing);
+          }
+        });
+        return;
+      }
+    } catch {
+      // Poursuit vers un rechargement simple si la vérification échoue
+    }
+  }
+
+  window.location.reload();
+}
+
+function bindInstallingWorker(worker) {
+  if (!worker) return;
+  worker.addEventListener('statechange', () => {
+    if (worker.state === 'installed' && navigator.serviceWorker.controller) {
+      markUpdateAvailable();
+    }
+  });
+}
+
 function registerServiceWorker() {
   if (!('serviceWorker' in navigator)) return;
   const isSecure =
@@ -1314,16 +1496,41 @@ function registerServiceWorker() {
     window.location.hostname === '127.0.0.1';
   if (!isSecure) return;
 
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (isReloadingForSW) return;
+    isReloadingForSW = true;
+    window.location.reload();
+  });
+
   window.addEventListener('load', () => {
-    navigator.serviceWorker.register('./sw.js').catch(() => {});
+    navigator.serviceWorker.register('./sw.js')
+      .then((reg) => {
+        swRegistration = reg;
+        if (reg.waiting && navigator.serviceWorker.controller) {
+          markUpdateAvailable();
+        }
+        reg.addEventListener('updatefound', () => {
+          bindInstallingWorker(reg.installing);
+        });
+      })
+      .catch(() => {});
   });
 }
 
 function init() {
   applySettings(settings);
 
+  try {
+    window.history.replaceState({ t20: 'base' }, '');
+  } catch { /* ignoré */ }
+  window.addEventListener('popstate', handlePopState);
+  setOverlayChangeListener(syncHistoryGuard);
+
   document.addEventListener('visibilitychange', () => {
     syncWakeLock();
+    if (document.visibilityState === 'visible' && swRegistration && navigator.onLine) {
+      swRegistration.update().catch(() => {});
+    }
   });
 
   onVoicesChanged(() => {
