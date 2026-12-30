@@ -9,6 +9,10 @@ import {
   saveActiveMatch,
   clearActiveMatch
 } from './storage.js';
+import {
+  getModePrecisionConfig,
+  resolveSuggestedTarget
+} from './precision.js';
 
 export const BOARD_ORDER = [20, 1, 18, 4, 13, 6, 10, 15, 2, 17, 3, 19, 7, 16, 8, 11, 14, 9, 12, 5];
 
@@ -32,9 +36,9 @@ function ensureMatchShape(match) {
   }
   if (Array.isArray(match.players)) {
     for (const pl of match.players) {
-      if (pl && !Array.isArray(pl.hitPoints)) {
-        pl.hitPoints = [];
-      }
+      if (!pl) continue;
+      if (!Array.isArray(pl.hitPoints)) pl.hitPoints = [];
+      if (!Array.isArray(pl.relPoints)) pl.relPoints = [];
     }
   }
   return match;
@@ -224,7 +228,8 @@ export function startNewMatch(mode, { players, options = {}, isTeams = false, te
     checkoutAssist: p.checkoutAssist !== false,
     dartsThrown: 0,
     hitsByZone: {},
-    hitPoints: []
+    hitPoints: [],
+    relPoints: []
   }));
 
   const useTeams = Boolean(isTeams && mode.supportsTeams && normalizedPlayers.length >= 2);
@@ -308,10 +313,35 @@ export function recordDart(mode, dart) {
   if (!currentMatch || currentMatch.status !== 'playing') return null;
   if (currentMatch.turn.locked || currentMatch.turn.darts.length >= 3) return null;
 
-  pushUndo();
-
   const player = getActivePlayer(currentMatch);
   if (!player) return null;
+
+  // Lit la cible exacte AVANT d'enregistrer la fléchette (pour les modes à cible changeante)
+  let hitPoint = null;
+  let relPoint = null;
+  if (Array.isArray(dart.point) && dart.point.length >= 2) {
+    const px = Number(dart.point[0]);
+    const py = Number(dart.point[1]);
+    if (Number.isFinite(px) && Number.isFinite(py)) {
+      hitPoint = [px, py];
+      const cfg = getModePrecisionConfig(currentMatch.modeId);
+      if (cfg.allowRelative && typeof mode.getBoardState === 'function') {
+        try {
+          const boardState = mode.getBoardState(currentMatch);
+          const target = resolveSuggestedTarget(boardState?.suggested);
+          if (target) {
+            const dx = Math.round((px - target.cx) * 1000) / 1000;
+            const dy = Math.round((py - target.cy) * 1000) / 1000;
+            if (Number.isFinite(dx) && Number.isFinite(dy)) {
+              relPoint = [dx, dy];
+            }
+          }
+        } catch { /* ignoré */ }
+      }
+    }
+  }
+
+  pushUndo();
 
   const entry = {
     ...dart,
@@ -324,13 +354,13 @@ export function recordDart(mode, dart) {
   player.dartsThrown += 1;
   player.hitsByZone[dart.code] = (player.hitsByZone[dart.code] || 0) + 1;
 
-  if (Array.isArray(dart.point) && dart.point.length >= 2) {
-    const px = Number(dart.point[0]);
-    const py = Number(dart.point[1]);
-    if (Number.isFinite(px) && Number.isFinite(py)) {
-      if (!Array.isArray(player.hitPoints)) player.hitPoints = [];
-      player.hitPoints.push([px, py]);
-    }
+  if (hitPoint) {
+    if (!Array.isArray(player.hitPoints)) player.hitPoints = [];
+    player.hitPoints.push(hitPoint);
+  }
+  if (relPoint) {
+    if (!Array.isArray(player.relPoints)) player.relPoints = [];
+    player.relPoints.push(relPoint);
   }
 
   currentMatch.turn.darts.push(entry);
@@ -496,6 +526,9 @@ export function buildMatchSummary(mode, match = currentMatch) {
     const hitPoints = Array.isArray(pl.hitPoints) && pl.hitPoints.length > 0
       ? deepClone(pl.hitPoints)
       : [];
+    const relPoints = Array.isArray(pl.relPoints) && pl.relPoints.length > 0
+      ? deepClone(pl.relPoints)
+      : [];
     return {
       id: pl.id,
       profileId: pl.profileId,
@@ -511,6 +544,7 @@ export function buildMatchSummary(mode, match = currentMatch) {
       dartsThrown: pl.dartsThrown,
       hitsByZone: deepClone(pl.hitsByZone),
       ...(hitPoints.length > 0 ? { hitPoints } : {}),
+      ...(relPoints.length > 0 ? { relPoints } : {}),
       modeStats: mode.getPlayerMatchStats(match, pl) || {}
     };
   });
