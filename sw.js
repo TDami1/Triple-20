@@ -1,4 +1,4 @@
-const APP_VERSION = '2.2.0';
+const APP_VERSION = '2.4.0';
 const CACHE_NAME = `triple20-v${APP_VERSION}`;
 
 const ASSETS = [
@@ -16,6 +16,8 @@ const ASSETS = [
   './js/core/checkout.js',
   './js/core/stats.js',
   './js/core/state.js',
+  './js/core/training.js',
+  './js/core/precision.js',
   './js/ui/visuals.js',
   './js/ui/dartboard.js',
   './js/ui/keypad.js',
@@ -28,6 +30,10 @@ const ASSETS = [
   './js/modes/aroundTheClock.js',
   './js/modes/bobs27.js',
   './js/modes/hundredDarts.js',
+  './js/modes/game121.js',
+  './js/modes/catch40.js',
+  './js/modes/jdc.js',
+  './js/modes/routine.js',
   './js/modes/shanghai.js',
   './js/modes/killer.js',
   './js/modes/halveIt.js',
