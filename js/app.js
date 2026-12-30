@@ -87,8 +87,13 @@ import {
   getModeById
 } from './modes/registry.js';
 
-const APP_VERSION = '2.1.2';
+// Version de repli (la source de vérité est APP_VERSION dans sw.js)
+const FALLBACK_VERSION = '2.2.0';
 const LOUPE_HINT_KEY = 'triple20_loupe_hint_seen_v1';
+
+const T20_VARIANTS = ['ring', 'sparks', 'shine', 'pulse'];
+const SPARK_COLORS = ['#fef08a', '#fbbf24', '#f59e0b', '#ffffff', 'var(--accent)'];
+const CONFETTI_COLORS = ['#fde047', '#fbbf24', '#f59e0b', '#ffffff', 'var(--accent)', 'var(--info)', 'var(--success)'];
 
 /* ---------- État global UI ---------- */
 let settings = loadSettings();
@@ -106,8 +111,10 @@ let profilesUI = {
 
 let wakeLockSentinel = null;
 let gameShell = null;
+let lastT20Variant = null;
 
 // État Service Worker / mises à jour
+let appVersion = FALLBACK_VERSION;
 let swRegistration = null;
 let updateAvailable = false;
 let autoActivatePending = false;
@@ -363,7 +370,7 @@ function renderHome() {
     lastConfig: loadLastConfig(),
     modes: getAllModes(),
     animateHero,
-    appVersion: APP_VERSION,
+    appVersion,
     updateAvailable,
     onVersionClick: handleVersionClick,
     onResume: () => {
@@ -893,6 +900,8 @@ function mountGameShell() {
     loupeHintEl,
     bannerEl,
     fxLayer,
+    fxTimer: null,
+    pendingCardFx: null,
     slots: [
       container.querySelector('#g-slot-0'),
       container.querySelector('#g-slot-1'),
@@ -909,8 +918,18 @@ function mountGameShell() {
   };
 }
 
+function clearFxLayer() {
+  if (!gameShell) return;
+  if (gameShell.fxTimer) {
+    window.clearTimeout(gameShell.fxTimer);
+    gameShell.fxTimer = null;
+  }
+  gameShell.fxLayer.innerHTML = '';
+}
+
 function unmountGameShell() {
   if (!gameShell) return;
+  clearFxLayer();
   gameShell.dartboard.destroy();
   gameShell.keypad.destroy();
   gameShell.container.onclick = null;
@@ -927,13 +946,123 @@ function syncGameMuteButton() {
 
 function triggerFx(fx) {
   if (!gameShell || !settings.animationsEnabled || !fx?.text) return;
+  clearFxLayer();
   const layer = gameShell.fxLayer;
-  layer.innerHTML = '';
   const badge = document.createElement('div');
   badge.className = `fx-pop${fx.variant ? ` fx-pop--${fx.variant}` : ''}`;
   badge.textContent = fx.text;
   void layer.offsetWidth;
   layer.appendChild(badge);
+  const ttl = fx.variant === 'big' ? 1050 : 780;
+  gameShell.fxTimer = window.setTimeout(clearFxLayer, ttl);
+}
+
+function pickT20Variant() {
+  const pool = T20_VARIANTS.filter((v) => v !== lastT20Variant);
+  const chosen = pool[Math.floor(Math.random() * pool.length)] || 'ring';
+  lastT20Variant = chosen;
+  return chosen;
+}
+
+function appendRing(burst, extraClasses = '') {
+  const ring = document.createElement('span');
+  ring.className = `fx-ring${extraClasses ? ` ${extraClasses}` : ''}`;
+  burst.appendChild(ring);
+}
+
+function appendSparks(burst, count, { minDist, maxDist, minDur, maxDur, colors, confetti = false }) {
+  for (let i = 0; i < count; i++) {
+    const spark = document.createElement('span');
+    spark.className = confetti ? 'fx-spark fx-spark--confetti' : 'fx-spark';
+    const baseAngle = (i / count) * Math.PI * 2;
+    const jitter = (Math.random() - 0.5) * (Math.PI / Math.max(4, count * 0.6));
+    const angle = baseAngle + jitter;
+    const dist = minDist + Math.random() * (maxDist - minDist);
+    const dx = Math.cos(angle) * dist;
+    const dy = Math.sin(angle) * dist + (confetti ? 14 : 0);
+    const dur = Math.round(minDur + Math.random() * (maxDur - minDur));
+    const delay = Math.round(Math.random() * (confetti ? 90 : 45));
+    const color = colors[Math.floor(Math.random() * colors.length)];
+
+    spark.style.setProperty('--sx', `${dx.toFixed(1)}px`);
+    spark.style.setProperty('--sy', `${dy.toFixed(1)}px`);
+    spark.style.setProperty('--sdur', `${dur}ms`);
+    spark.style.setProperty('--sdelay', `${delay}ms`);
+    spark.style.setProperty('--scolor', color);
+    if (confetti) {
+      const spin = Math.round((Math.random() > 0.5 ? 1 : -1) * (160 + Math.random() * 260));
+      spark.style.setProperty('--sspin', `${spin}deg`);
+    } else {
+      const rotDeg = (angle * 180) / Math.PI + 90;
+      spark.style.setProperty('--srot', `${rotDeg.toFixed(1)}deg`);
+    }
+    burst.appendChild(spark);
+  }
+}
+
+function triggerT20Fx({ tier, variant, text }) {
+  if (!gameShell || !settings.animationsEnabled) return;
+  clearFxLayer();
+
+  const layer = gameShell.fxLayer;
+  const boardVisible = !gameShell.dartboard.element.classList.contains('is-hidden');
+
+  if (boardVisible) {
+    gameShell.dartboard.flashZone('T20', tier);
+  }
+
+  const burst = document.createElement('div');
+  burst.className = 'fx-burst';
+  const layerRect = layer.getBoundingClientRect();
+  const pt = boardVisible ? gameShell.dartboard.getZoneClientPoint('T20') : null;
+
+  if (pt && layerRect.width > 0 && layerRect.height > 0) {
+    burst.style.setProperty('--fx-x', `${Math.round(pt.x - layerRect.left)}px`);
+    burst.style.setProperty('--fx-y', `${Math.round(pt.y - layerRect.top)}px`);
+  } else {
+    burst.style.setProperty('--fx-x', '50%');
+    burst.style.setProperty('--fx-y', '42%');
+  }
+
+  let badgeClass = 'fx-pop fx-pop--t20';
+  let ttl = 920;
+
+  if (tier >= 3) {
+    appendRing(burst, 'fx-ring--big');
+    appendRing(burst, 'fx-ring--big fx-ring--delay fx-ring--accent');
+    appendSparks(burst, 16, { minDist: 46, maxDist: 108, minDur: 540, maxDur: 780, colors: SPARK_COLORS });
+    appendSparks(burst, 18, { minDist: 54, maxDist: 128, minDur: 680, maxDur: 980, colors: CONFETTI_COLORS, confetti: true });
+    badgeClass = 'fx-pop fx-pop--t20-max';
+    ttl = 1150;
+  } else if (tier === 2) {
+    appendRing(burst, 'fx-ring--big');
+    appendRing(burst, 'fx-ring--delay fx-ring--accent');
+    appendSparks(burst, 14, { minDist: 38, maxDist: 88, minDur: 480, maxDur: 700, colors: SPARK_COLORS });
+    badgeClass = 'fx-pop fx-pop--t20-double';
+    ttl = 1020;
+  } else if (variant === 'ring') {
+    appendRing(burst);
+    appendRing(burst, 'fx-ring--delay fx-ring--accent');
+  } else if (variant === 'sparks') {
+    appendSparks(burst, 12, { minDist: 34, maxDist: 78, minDur: 460, maxDur: 660, colors: SPARK_COLORS });
+  } else if (variant === 'shine') {
+    appendRing(burst, 'fx-ring--accent');
+    badgeClass = 'fx-pop fx-pop--t20 fx-pop--shine';
+  } else {
+    // 'pulse'
+    appendRing(burst);
+  }
+
+  const badge = document.createElement('div');
+  badge.className = badgeClass;
+  badge.textContent = text;
+
+  void layer.offsetWidth;
+  if (burst.childElementCount > 0) {
+    layer.appendChild(burst);
+  }
+  layer.appendChild(badge);
+  gameShell.fxTimer = window.setTimeout(clearFxLayer, ttl);
 }
 
 function formatSlotDisplay(lbl) {
@@ -963,6 +1092,18 @@ function renderGame() {
   );
   gameShell.skipNextSwitch = false;
 
+  const cardFx = gameShell.pendingCardFx;
+  gameShell.pendingCardFx = null;
+  const cardAnimCls = !settings.animationsEnabled
+    ? ''
+    : cardFx === 'max'
+      ? ' is-t20-max'
+      : cardFx === 'pulse'
+        ? ' is-t20-pulse'
+        : isSwitching
+          ? ' is-switching'
+          : '';
+
   // Barre supérieure
   gameShell.titleEl.textContent = mode.name;
   gameShell.subEl.textContent = mode.getSubtitle(match) || '';
@@ -988,7 +1129,7 @@ function renderGame() {
     : '';
 
   const activeCardHTML =
-    `<div class="active-card${isSwitching ? ' is-switching' : ''}" style="--player-color:${escapeHTML(activeActor.color)};">` +
+    `<div class="active-card${cardAnimCls}" style="--player-color:${escapeHTML(activeActor.color)};">` +
       `<div class="active-card__left">` +
         `<span class="avatar" style="--player-color:${escapeHTML(activePlayer.color)}">${escapeHTML(activePlayer.emoji)}</span>` +
         `<div style="min-width:0;">` +
@@ -1130,18 +1271,63 @@ function handleDartInput(dart) {
   const res = recordDart(mode, dart);
   if (!res) return;
 
-  playSound(res.sound);
+  const darts = match.turn.darts || [];
+  const recorded = darts[darts.length - 1];
+  const slotCls = String(recorded?.slotClass || res.slotClass || '');
+  const isValidT20 = dart.code === 'T20'
+    && !res.bust
+    && !slotCls.includes('is-miss')
+    && !slotCls.includes('is-bust')
+    && res.fx?.variant !== 'miss'
+    && res.fx?.variant !== 'bust';
+
+  let t20Streak = 0;
+  if (isValidT20) {
+    for (let i = darts.length - 1; i >= 0; i--) {
+      if (darts[i].code === 'T20') t20Streak++;
+      else break;
+    }
+  }
+
+  let soundKind = res.sound;
+  if (t20Streak > 0 && !res.matchWon && !res.legWon && soundKind !== 'win' && soundKind !== 'max180') {
+    soundKind = t20Streak >= 3 ? 'max180' : t20Streak === 2 ? 't20Double' : 't20';
+  }
+  playSound(soundKind);
 
   if (res.bust) vibrate('bust');
   else if (res.matchWon || res.legWon) vibrate('win');
+  else if (t20Streak >= 3) vibrate('max180');
+  else if (t20Streak === 2) vibrate('t20Double');
+  else if (t20Streak === 1) vibrate('t20');
   else if (dart.ring === 'miss') vibrate('miss');
   else if (dart.ring === 'bullseye' || dart.ring === 'bull') vibrate('bull');
   else if (dart.ring === 'triple') vibrate('triple');
   else if (dart.ring === 'double') vibrate('double');
   else vibrate('tap');
 
+  let t20Payload = null;
   let fx = res.fx;
-  if (!fx) {
+
+  if (t20Streak > 0) {
+    const variant = t20Streak === 1 ? pickT20Variant() : null;
+    if (gameShell && settings.animationsEnabled) {
+      if (t20Streak >= 3) gameShell.pendingCardFx = 'max';
+      else if (t20Streak === 2 || variant === 'pulse') gameShell.pendingCardFx = 'pulse';
+    }
+
+    let text = res.fx?.text || '';
+    if (!text) {
+      if (t20Streak >= 3) {
+        text = '180 !';
+      } else if (t20Streak === 2) {
+        text = Number(match.turn.pointsAdded) === 120 ? '120 !' : 'T20 ×2';
+      } else {
+        text = variant === 'shine' ? 'TRIPLE 20' : 'T20 · 60';
+      }
+    }
+    t20Payload = { tier: t20Streak, variant, text };
+  } else if (!fx) {
     if (dart.ring === 'bullseye') fx = { text: 'BULL · 50', variant: 'bull' };
     else if (dart.ring === 'bull') fx = { text: '25', variant: 'bull' };
     else if (dart.ring === 'triple') fx = { text: `${dart.code} · ${dart.score}`, variant: 'triple' };
@@ -1149,9 +1335,14 @@ function handleDartInput(dart) {
     else if (dart.ring === 'miss') fx = { text: 'Miss', variant: 'miss' };
     else fx = { text: String(dart.score), variant: 'single' };
   }
-  triggerFx(fx);
 
   renderGame();
+
+  if (t20Payload) {
+    triggerT20Fx(t20Payload);
+  } else {
+    triggerFx(fx);
+  }
 }
 
 function handleNextTurn() {
@@ -1195,7 +1386,8 @@ function handleUndo() {
   playSound('undo');
   vibrate('tap');
   if (gameShell) {
-    gameShell.fxLayer.innerHTML = '';
+    clearFxLayer();
+    gameShell.pendingCardFx = null;
     gameShell.skipNextSwitch = true;
   }
   renderGame();
@@ -1363,7 +1555,7 @@ function openInGameMenu() {
       openQuickSettingsModal({
         settings,
         activePlayer,
-        showCheckoutOption: mode.id === 'x01',
+        showCheckoutOption: mode.id === 'x01' || mode.id === 'gotcha',
         onChangeSettings: (patch) => handleChangeSettings(patch),
         onToggleCheckoutAssist: (enabled) => {
           if (!activePlayer) return;
@@ -1404,11 +1596,40 @@ function syncHomeVersionButton() {
   if (!btn) return;
   btn.classList.toggle('is-update', updateAvailable);
   if (updateAvailable) {
-    btn.setAttribute('aria-label', `Mise à jour disponible, version actuelle ${APP_VERSION}`);
+    btn.setAttribute('aria-label', `Mise à jour disponible, version actuelle ${appVersion}`);
     btn.innerHTML = `<span class="home-version__dot" aria-hidden="true"></span><span>Mise à jour dispo · Recharger</span>`;
   } else {
-    btn.setAttribute('aria-label', `Version ${APP_VERSION}, toucher pour vérifier et recharger`);
-    btn.innerHTML = `<span>v${APP_VERSION}</span>`;
+    btn.setAttribute('aria-label', `Version ${appVersion}, toucher pour vérifier et recharger`);
+    btn.innerHTML = `<span>v${appVersion}</span>`;
+  }
+}
+
+function fetchWorkerVersion(worker) {
+  if (!worker || typeof MessageChannel === 'undefined') return Promise.resolve(null);
+  return new Promise((resolve) => {
+    const channel = new MessageChannel();
+    const timer = window.setTimeout(() => resolve(null), 1000);
+    channel.port1.onmessage = (event) => {
+      window.clearTimeout(timer);
+      const v = event.data?.version;
+      resolve(typeof v === 'string' && v.trim() ? v.trim() : null);
+    };
+    try {
+      worker.postMessage({ type: 'GET_VERSION' }, [channel.port2]);
+    } catch {
+      window.clearTimeout(timer);
+      resolve(null);
+    }
+  });
+}
+
+async function syncAppVersionFromSW() {
+  const worker = navigator.serviceWorker?.controller || swRegistration?.active;
+  if (!worker) return;
+  const version = await fetchWorkerVersion(worker);
+  if (version && version !== appVersion) {
+    appVersion = version;
+    syncHomeVersionButton();
   }
 }
 
@@ -1418,7 +1639,7 @@ function markUpdateAvailable() {
   syncHomeVersionButton();
   showToast(
     currentScreen === 'home'
-      ? 'Mise à jour prête — touche « Mettre à jour » en bas.'
+      ? 'Mise à jour prête — touche « Mise à jour dispo · Recharger » en bas.'
       : 'Mise à jour prête (disponible en bas de l’accueil).',
     'info',
     3200
@@ -1448,7 +1669,7 @@ async function handleVersionClick() {
   }
 
   if (!navigator.onLine) {
-    showToast(`Hors ligne · v${APP_VERSION}`, 'info');
+    showToast(`Hors ligne · v${appVersion}`, 'info');
     return;
   }
 
@@ -1502,10 +1723,15 @@ function registerServiceWorker() {
     window.location.reload();
   });
 
+  if (navigator.serviceWorker.controller) {
+    syncAppVersionFromSW();
+  }
+
   window.addEventListener('load', () => {
     navigator.serviceWorker.register('./sw.js')
       .then((reg) => {
         swRegistration = reg;
+        syncAppVersionFromSW();
         if (reg.waiting && navigator.serviceWorker.controller) {
           markUpdateAvailable();
         }
@@ -1515,6 +1741,13 @@ function registerServiceWorker() {
       })
       .catch(() => {});
   });
+
+  navigator.serviceWorker.ready
+    .then((reg) => {
+      if (!swRegistration) swRegistration = reg;
+      syncAppVersionFromSW();
+    })
+    .catch(() => {});
 }
 
 function init() {
