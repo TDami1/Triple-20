@@ -20,6 +20,11 @@ import { escapeHTML, icon, getSchemaSVG } from './visuals.js';
 
 const overlayStack = [];
 let keyListenerBound = false;
+let onOverlayChange = null;
+
+export function setOverlayChangeListener(callback) {
+  onOverlayChange = typeof callback === 'function' ? callback : null;
+}
 
 function getOverlayRoot() {
   return document.getElementById('overlay-root');
@@ -62,6 +67,7 @@ function pushOverlay({ id, element, dismissible = true, onClose = null }) {
     });
   }
 
+  onOverlayChange?.();
   return entry;
 }
 
@@ -77,6 +83,17 @@ export function closeOverlay(id = null) {
     entry.element.parentNode.removeChild(entry.element);
   }
   try { entry?.onClose?.(); } catch { /* noop */ }
+  onOverlayChange?.();
+}
+
+export function dismissTopOverlay() {
+  if (overlayStack.length === 0) return false;
+  const top = overlayStack[overlayStack.length - 1];
+  if (top && top.dismissible) {
+    closeOverlay(top.id);
+    return true;
+  }
+  return false;
 }
 
 export function closeAllOverlays() {
