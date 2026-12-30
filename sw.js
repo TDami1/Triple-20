@@ -1,6 +1,6 @@
-const CACHE_NAME = 'triple20-v1.2.3';
+const CACHE_NAME = 'triple20-v2.0.0';
 
-const PRECACHE_ASSETS = [
+const ASSETS = [
   './',
   './index.html',
   './manifest.json',
@@ -15,68 +15,69 @@ const PRECACHE_ASSETS = [
   './js/core/checkout.js',
   './js/core/stats.js',
   './js/core/state.js',
+  './js/ui/visuals.js',
   './js/ui/dartboard.js',
   './js/ui/keypad.js',
-  './js/ui/visuals.js',
-  './js/ui/screens.js',
   './js/ui/overlays.js',
+  './js/ui/screens.js',
   './js/modes/registry.js',
   './js/modes/x01.js',
   './js/modes/cricket.js',
   './js/modes/countUp.js',
+  './js/modes/aroundTheClock.js',
+  './js/modes/bobs27.js',
+  './js/modes/hundredDarts.js',
+  './js/modes/shanghai.js',
+  './js/modes/killer.js',
+  './js/modes/halveIt.js',
+  './js/modes/gotcha.js',
+  './js/modes/domination.js',
+  './js/modes/sniper.js',
+  './js/modes/minefield.js',
+  './js/modes/challenge.js',
   './js/modes/freePlay.js'
 ];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) =>
-      Promise.allSettled(
-        PRECACHE_ASSETS.map((url) =>
-          cache.add(new Request(url, { cache: 'reload' })).catch(() => null)
-        )
-      )
-    )
+    caches.open(CACHE_NAME)
+      .then((cache) => cache.addAll(ASSETS))
+      .then(() => self.skipWaiting())
   );
-  self.skipWaiting();
 });
 
 self.addEventListener('activate', (event) => {
   event.waitUntil(
-    caches.keys().then((keys) =>
-      Promise.all(
-        keys
-          .filter((key) => key !== CACHE_NAME)
-          .map((key) => caches.delete(key))
-      )
-    )
+    caches.keys()
+      .then((keys) => Promise.all(
+        keys.filter((key) => key !== CACHE_NAME).map((key) => caches.delete(key))
+      ))
+      .then(() => self.clients.claim())
   );
-  self.clients.claim();
 });
 
 self.addEventListener('fetch', (event) => {
-  const { request } = event;
-
-  if (request.method !== 'GET') return;
-
-  const url = new URL(request.url);
+  if (event.request.method !== 'GET') return;
+  const url = new URL(event.request.url);
   if (url.origin !== self.location.origin) return;
 
   event.respondWith(
-    fetch(request)
-      .then((response) => {
-        if (response && response.status === 200 && response.type === 'basic') {
-          const clone = response.clone();
-          caches.open(CACHE_NAME).then((cache) => cache.put(request, clone));
-        }
-        return response;
-      })
-      .catch(async () => {
-        const cached = await caches.match(request);
-        if (cached) return cached;
-        if (request.mode === 'navigate') {
-          return caches.match('./index.html');
-        }
-        return new Response('Hors ligne', { status: 503, statusText: 'Offline' });
-      })
+    caches.match(event.request).then((cached) => {
+      if (cached) return cached;
+      return fetch(event.request)
+        .then((response) => {
+          if (response && response.status === 200 && response.type === 'basic') {
+            const copy = response.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy));
+          }
+          return response;
+        })
+        .catch(() => {
+          if (event.request.mode === 'navigate') {
+            return caches.match('./index.html');
+          }
+          return undefined;
+        });
+    })
   );
 });
