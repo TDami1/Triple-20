@@ -53,27 +53,6 @@ export const x01Mode = {
 
   defaultOptions: { ...DEFAULT_OPTIONS },
 
-  presets: [
-    {
-      id: '301-chill',
-      label: '301 Détente',
-      sub: 'Sortie libre',
-      options: { startScore: 301, outRule: 'straight', inRule: 'straight', format: 'single' }
-    },
-    {
-      id: '501-chill',
-      label: '501 Détente',
-      sub: 'Sortie libre',
-      options: { startScore: 501, outRule: 'straight', inRule: 'straight', format: 'single' }
-    },
-    {
-      id: '501-pro',
-      label: '501 Officiel',
-      sub: 'Double-Out',
-      options: { startScore: 501, outRule: 'double', inRule: 'straight', format: 'single' }
-    }
-  ],
-
   optionSchema: [
     {
       key: 'startScore',
@@ -159,7 +138,6 @@ export const x01Mode = {
       key: 'legsPerSet',
       label: 'Manches par set',
       type: 'segmented',
-      advanced: true,
       choices: [
         { value: 2, label: '2' },
         { value: 3, label: '3' },
@@ -172,7 +150,6 @@ export const x01Mode = {
       key: 'inRule',
       label: 'Règle d’entrée',
       type: 'segmented',
-      advanced: true,
       choices: [
         { value: 'straight', label: 'Libre' },
         { value: 'double', label: 'Double-In' }
@@ -283,7 +260,6 @@ export const x01Mode = {
       pStat.doubleAttempts += 1;
     }
 
-    // Gestion Double-In
     if (!aState.started) {
       if (dart.multiplier === 2) {
         aState.started = true;
@@ -518,6 +494,9 @@ export const x01Mode = {
       metaParts.push('Attente Double-In');
     } else {
       metaParts.push(`Moy. ${avg3}`);
+    }
+    if (aState.legDarts > 0) {
+      metaParts.push(`${aState.legDarts} fl.`);
     }
 
     let checkout = null;
