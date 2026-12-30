@@ -1,4 +1,5 @@
-const CACHE_NAME = 'triple20-v2.1.2';
+const APP_VERSION = '2.2.0';
+const CACHE_NAME = `triple20-v${APP_VERSION}`;
 
 const ASSETS = [
   './',
@@ -52,8 +53,16 @@ self.addEventListener('install', (event) => {
 });
 
 self.addEventListener('message', (event) => {
-  if (event.data && event.data.type === 'SKIP_WAITING') {
+  if (!event.data) return;
+  if (event.data.type === 'SKIP_WAITING') {
     self.skipWaiting();
+  } else if (event.data.type === 'GET_VERSION') {
+    const port = event.ports && event.ports[0];
+    if (port) {
+      port.postMessage({ version: APP_VERSION });
+    } else if (event.source && typeof event.source.postMessage === 'function') {
+      event.source.postMessage({ type: 'VERSION', version: APP_VERSION });
+    }
   }
 });
 
