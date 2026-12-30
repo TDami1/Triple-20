@@ -872,7 +872,8 @@
 
 /* Libellé compact (ex. "0 (S20)" en Double-In) */
 .dart-slot.is-compact {
-
+  font-size: 0.76rem;
+}
 /* ==========================================================================
    PATCH v1.2 — Micro-animation au changement de joueur
    ========================================================================== */
@@ -896,6 +897,4 @@
   .active-card.is-switching {
     animation: none;
   }
-}
-  font-size: 0.76rem;
 }
