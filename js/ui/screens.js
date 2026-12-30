@@ -67,13 +67,16 @@ function pageHeaderHTML({ title, backAction = 'back', rightHTML = '' }) {
 }
 
 /* ==========================================================================
-   1. ÉCRAN D'ACCUEIL (épuré + animation fléchette)
+   1. ÉCRAN D'ACCUEIL (épuré + animation fléchette + version discrète)
    ========================================================================== */
 export function renderHomeScreen(container, {
   activeMatch = null,
   lastConfig = null,
   modes = [],
   animateHero = true,
+  appVersion = '',
+  updateAvailable = false,
+  onVersionClick,
   onResume,
   onNewGame,
   onReplayLast,
@@ -101,6 +104,14 @@ export function renderHomeScreen(container, {
       `</button>`;
   }
 
+  const versionBtnHTML = appVersion
+    ? `<button type="button" class="home-version${updateAvailable ? ' is-update' : ''}" data-home-act="version" aria-label="${updateAvailable ? `Mise à jour disponible, version actuelle ${escapeHTML(appVersion)}` : `Version ${escapeHTML(appVersion)}, toucher pour vérifier et recharger`}">` +
+        (updateAvailable
+          ? `<span class="home-version__dot" aria-hidden="true"></span><span>Mise à jour dispo · Recharger</span>`
+          : `<span>v${escapeHTML(appVersion)}</span>`) +
+      `</button>`
+    : '';
+
   container.innerHTML =
     `<div class="container container--narrow home-shell">` +
       `<div class="home-center">` +
@@ -113,10 +124,13 @@ export function renderHomeScreen(container, {
           contextBtnHTML +
         `</div>` +
       `</div>` +
-      `<nav class="home-nav" aria-label="Navigation secondaire">` +
-        `<button type="button" class="home-nav__btn" data-home-act="profiles">${icon('stats', 17)} Profils & Stats</button>` +
-        `<button type="button" class="home-nav__btn" data-home-act="settings">${icon('settings', 17)} Paramètres</button>` +
-      `</nav>` +
+      `<div class="home-footer">` +
+        `<nav class="home-nav" aria-label="Navigation secondaire">` +
+          `<button type="button" class="home-nav__btn" data-home-act="profiles">${icon('stats', 17)} Profils & Stats</button>` +
+          `<button type="button" class="home-nav__btn" data-home-act="settings">${icon('settings', 17)} Paramètres</button>` +
+        `</nav>` +
+        versionBtnHTML +
+      `</div>` +
     `</div>`;
 
   container.onclick = (e) => {
@@ -128,6 +142,7 @@ export function renderHomeScreen(container, {
     else if (act === 'replay') onReplayLast?.();
     else if (act === 'profiles') onProfiles?.();
     else if (act === 'settings') onSettings?.();
+    else if (act === 'version') onVersionClick?.();
   };
 }
 
@@ -416,7 +431,6 @@ export function renderSetupScreen(container, props) {
   const firstUnanswered = visibleSchema.find((o) => !setupAnsweredKeys.has(o.key)) || null;
   const allVisibleAnswered = firstUnanswered === null;
 
-  // Construction des étapes progressives (sans afficher "Question X")
   const stepsParts = [];
   for (const opt of visibleSchema) {
     if (setupEditingKey === opt.key) {
@@ -432,7 +446,6 @@ export function renderSetupScreen(container, props) {
     ? `<div class="setup-steps">${stepsParts.join('')}</div>`
     : `<div class="text-xs text-muted text-center" style="padding:2px 0;">${escapeHTML(typeof mode.getOptionsSummary === 'function' ? mode.getOptionsSummary(opts) : mode.shortDesc)}</div>`;
 
-  // Bloc Joueurs + bouton Lancer (affichés une fois les options choisies)
   const roster = draft.players || [];
   const selectedProfileIds = new Set(roster.filter((p) => !p.isGuest && p.profileId).map((p) => p.profileId));
   const canUseTeams = Boolean(mode.supportsTeams && roster.length >= 2);
