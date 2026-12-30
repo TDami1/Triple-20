@@ -3,7 +3,12 @@
    ========================================================================== */
 
 import { isTrainingMode, evaluateTrainingGrade } from './training.js';
-import { computePrecisionStats, getDefaultTargetForMode } from './precision.js';
+import {
+  computePrecisionStats,
+  computeRelativeStats,
+  getModePrecisionConfig,
+  getDefaultTargetForMode
+} from './precision.js';
 
 export function classifyZone(code) {
   if (!code || code === 'MISS') return 'miss';
@@ -33,17 +38,21 @@ export function mergeZoneHits(target, source) {
   return target;
 }
 
-export function mergeHitPoints(target, source) {
+export function mergeHitPoints(target, source, maxAbs = 1.6) {
   if (!Array.isArray(source) || source.length === 0) return target;
   for (const pt of source) {
     if (!Array.isArray(pt) || pt.length < 2) continue;
     const x = Number(pt[0]);
     const y = Number(pt[1]);
     if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
-    if (Math.abs(x) > 1.6 || Math.abs(y) > 1.6) continue;
+    if (Math.abs(x) > maxAbs || Math.abs(y) > maxAbs) continue;
     target.push([x, y]);
   }
   return target;
+}
+
+export function mergeRelPoints(target, source) {
+  return mergeHitPoints(target, source, 2.6);
 }
 
 export function computeDistribution(hitsByZone) {
@@ -171,18 +180,66 @@ export function getProfileSummary(history, profileId) {
  * @param {string} profileId
  * @param {string} modeId
  * @param {'all'|'10'|'1'} heatmapScope
- * @param {string} precisionFocus Cible d'analyse ('auto', 'all', 'T20', 'BULL', etc.)
+ * @param {string} precisionFocus Cible d'analyse ('auto', 'none', 'T20', 'BULL', etc.)
+ * @param {number|'ALL'|null} targetFilter Filtre de cible pour 100 fléchettes
  */
-export function computeProfileModeStats(history, profileId, modeId, heatmapScope = 'all', precisionFocus = 'auto') {
-  const entries = [];
+export function computeProfileModeStats(
+  history,
+  profileId,
+  modeId,
+  heatmapScope = 'all',
+  precisionFocus = 'auto',
+  targetFilter = null
+) {
+  const allEntries = [];
   for (const entry of history) {
     if (entry.recordStats === false || entry.modeId !== modeId) continue;
     const p = entry.players?.find((pl) => pl.profileId === profileId && !pl.isGuest);
-    if (p) entries.push({ entry, player: p });
+    if (p) allEntries.push({ entry, player: p });
   }
 
-  if (entries.length === 0) {
+  if (allEntries.length === 0) {
     return null;
+  }
+
+  // Filtre par cible pour 100 fléchettes (évite de mélanger les nuages de numéros différents)
+  let availableModeTargets = [];
+  let activeTargetFilter = null;
+  let entries = allEntries;
+
+  if (modeId === 'hundredDarts') {
+    const countsByTarget = new Map();
+    for (const { entry } of allEntries) {
+      const t = Number(entry.options?.target);
+      if (!Number.isFinite(t) || t <= 0) continue;
+      countsByTarget.set(t, (countsByTarget.get(t) || 0) + 1);
+    }
+    availableModeTargets = Array.from(countsByTarget.entries())
+      .sort((a, b) => b[1] - a[1] || a[0] - b[0])
+      .map(([value, count]) => ({
+        value,
+        label: value === 25 ? 'Bulle' : String(value),
+        count
+      }));
+
+    if (availableModeTargets.length > 1) {
+      const reqNum = Number(targetFilter);
+      if (targetFilter === 'ALL') {
+        activeTargetFilter = null;
+      } else if (targetFilter !== null && targetFilter !== '' && Number.isFinite(reqNum) && countsByTarget.has(reqNum)) {
+        activeTargetFilter = reqNum;
+      } else {
+        const latestTarget = Number(allEntries[0]?.entry?.options?.target);
+        activeTargetFilter = Number.isFinite(latestTarget) && countsByTarget.has(latestTarget)
+          ? latestTarget
+          : availableModeTargets[0].value;
+      }
+      if (activeTargetFilter !== null) {
+        entries = allEntries.filter(({ entry }) => Number(entry.options?.target) === activeTargetFilter);
+      }
+    } else if (availableModeTargets.length === 1) {
+      activeTargetFilter = availableModeTargets[0].value;
+    }
   }
 
   let multiMatches = 0;
@@ -225,36 +282,48 @@ export function computeProfileModeStats(history, profileId, modeId, heatmapScope
     }
   }
 
-  // Répartition, heatmap par zones et impacts précis filtrés selon la portée demandée
+  // Répartition, heatmap par zones, impacts précis et décalages relatifs filtrés
   const sliceCount = heatmapScope === '1' ? 1 : heatmapScope === '10' ? 10 : entries.length;
   const scopedLimit = Math.min(sliceCount, entries.length);
   const scopedHits = {};
   const scopedPoints = [];
+  const scopedRelPoints = [];
 
   for (let i = 0; i < scopedLimit; i++) {
     mergeZoneHits(scopedHits, entries[i].player.hitsByZone);
   }
   for (let i = scopedLimit - 1; i >= 0; i--) {
     mergeHitPoints(scopedPoints, entries[i].player.hitPoints);
+    mergeRelPoints(scopedRelPoints, entries[i].player.relPoints);
   }
 
+  const precisionConfig = getModePrecisionConfig(modeId);
+  let precisionOptions = entries[0]?.entry?.options || {};
   let preferredTarget = null;
+
   if (modeId === 'hundredDarts') {
-    const targets = new Set();
-    for (let i = 0; i < scopedLimit; i++) {
-      const t = Number(entries[i].entry.options?.target);
-      if (Number.isFinite(t) && t > 0) targets.add(t);
-    }
-    if (targets.size === 1) {
-      preferredTarget = getDefaultTargetForMode(modeId, { target: Array.from(targets)[0] });
+    if (activeTargetFilter !== null) {
+      precisionOptions = { target: activeTargetFilter };
+      preferredTarget = getDefaultTargetForMode(modeId, precisionOptions);
+    } else {
+      precisionOptions = { __mixedTargets: true };
+      preferredTarget = null;
     }
   } else {
-    preferredTarget = getDefaultTargetForMode(modeId, entries[0]?.entry?.options);
+    preferredTarget = getDefaultTargetForMode(modeId, precisionOptions);
   }
 
   const distribution = computeDistribution(scopedHits);
   const heatmap = buildZoneHeatmapData(scopedHits);
-  const precision = computePrecisionStats(scopedPoints, { focus: precisionFocus, preferredTarget });
+  const precision = computePrecisionStats(scopedPoints, {
+    modeId,
+    options: precisionOptions,
+    focus: precisionFocus,
+    preferredTarget
+  });
+  const relativePrecision = precisionConfig.allowRelative || scopedRelPoints.length > 0
+    ? computeRelativeStats(scopedRelPoints)
+    : null;
 
   // Ordre chronologique (ancien -> récent) pour les courbes d'évolution
   const chrono = [...entries].reverse();
@@ -266,6 +335,7 @@ export function computeProfileModeStats(history, profileId, modeId, heatmapScope
   return {
     modeId,
     matchesPlayed: entries.length,
+    totalModeMatches: allEntries.length,
     multiMatches,
     multiWins,
     wins: multiWins,
@@ -276,8 +346,13 @@ export function computeProfileModeStats(history, profileId, modeId, heatmapScope
     lastGrade,
     distribution,
     heatmap,
+    precisionConfig,
     hitPoints: scopedPoints,
+    relPoints: scopedRelPoints,
     precision,
+    relativePrecision,
+    availableModeTargets,
+    activeTargetFilter,
     specific,
     trend
   };
