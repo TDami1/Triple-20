@@ -1,5 +1,5 @@
 /* ==========================================================================
-   TRIPLE 20 — Cible SVG interactive, Loupe à une main & Heatmaps
+   TRIPLE 20 — Cible SVG interactive, Loupe à une main, Heatmaps & Viseur
    ========================================================================== */
 
 import { BOARD_ORDER, createDart } from '../core/state.js';
@@ -9,6 +9,7 @@ import {
   BOARD_CX,
   BOARD_CY,
   BOARD_RADII,
+  OFFICIAL_DOUBLE_OUT_MM,
   normalizeSvgPoint,
   denormalizePoint,
   sanitizePoints
@@ -557,7 +558,7 @@ export function createHeatmapSVG(heatmapData) {
   );
 }
 
-/* ---------- Heatmap de précision (x, y) — Densité continue ---------- */
+/* ---------- Moteur de densité gaussienne partagé (Heatmap & Viseur) ---------- */
 function getGaussianKernel(sigma) {
   if (HEAT_KERNEL_CACHE.has(sigma)) return HEAT_KERNEL_CACHE.get(sigma);
   const radius = Math.ceil(sigma * 3);
@@ -590,25 +591,26 @@ function getHeatCanvasContext() {
   return heatCtx;
 }
 
-function renderDensityDataURL(points) {
+function renderDensityDataURLFromSvg(svgPoints, { sigmaScale = 1 } = {}) {
   const ctx = getHeatCanvasContext();
-  if (!ctx || points.length === 0) return null;
+  if (!ctx || svgPoints.length === 0) return null;
 
-  const sigma = points.length <= 15
+  const baseSigma = svgPoints.length <= 15
     ? 4.6
-    : points.length <= 80
+    : svgPoints.length <= 80
       ? 3.9
-      : points.length <= 400
+      : svgPoints.length <= 400
         ? 3.3
         : 2.8;
+  const sigma = Math.round(baseSigma * sigmaScale * 10) / 10;
   const { radius: kR, size: kSize, values: kernel } = getGaussianKernel(sigma);
   const grid = new Float32Array(HEAT_GRID * HEAT_GRID);
   const scale = HEAT_GRID / SIZE;
 
-  for (let i = 0; i < points.length; i++) {
-    const pt = points[i];
-    const ix = Math.round((CX + pt[0] * R.doubleOut) * scale);
-    const iy = Math.round((CY + pt[1] * R.doubleOut) * scale);
+  for (let i = 0; i < svgPoints.length; i++) {
+    const pt = svgPoints[i];
+    const ix = Math.round(pt.x * scale);
+    const iy = Math.round(pt.y * scale);
     if (ix < -kR || ix >= HEAT_GRID + kR || iy < -kR || iy >= HEAT_GRID + kR) continue;
 
     const minY = Math.max(-kR, -iy);
@@ -677,106 +679,225 @@ function renderDensityDataURL(points) {
   }
 }
 
+function buildHeatLayerHTML(svgPoints, { clipId, gradId, sigmaScale = 1, fallbackRadius = 18 }) {
+  if (svgPoints.length === 0) return { defs: '', markup: '' };
+
+  const dataUrl = renderDensityDataURLFromSvg(svgPoints, { sigmaScale });
+  if (dataUrl) {
+    return {
+      defs: '',
+      markup: `<image href="${dataUrl}" x="0" y="0" width="${SIZE}" height="${SIZE}" clip-path="url(#${clipId})" preserveAspectRatio="none"/>`
+    };
+  }
+
+  const defs =
+    `<radialGradient id="${gradId}">` +
+      `<stop offset="0%" stop-color="#ef4444" stop-opacity="0.52"/>` +
+      `<stop offset="45%" stop-color="#f59e0b" stop-opacity="0.28"/>` +
+      `<stop offset="80%" stop-color="#38bdf8" stop-opacity="0.12"/>` +
+      `<stop offset="100%" stop-color="#38bdf8" stop-opacity="0"/>` +
+    `</radialGradient>`;
+  const recent = svgPoints.slice(-300);
+  const markup =
+    `<g clip-path="url(#${clipId})">` +
+      recent.map((p) => `<circle cx="${fmt(p.x)}" cy="${fmt(p.y)}" r="${fallbackRadius}" fill="url(#${gradId})"/>`).join('') +
+    `</g>`;
+  return { defs, markup };
+}
+
+function buildDotsHTML(svgPoints, clipId, radius = 2.5) {
+  if (svgPoints.length === 0 || svgPoints.length > 120) return '';
+  return (
+    `<g clip-path="url(#${clipId})">` +
+      svgPoints.map((p) =>
+        `<circle cx="${fmt(p.x)}" cy="${fmt(p.y)}" r="${radius}" fill="rgba(255,255,255,0.84)" stroke="rgba(0,0,0,0.68)" stroke-width="0.9"/>`
+      ).join('') +
+    `</g>`
+  );
+}
+
+function buildTargetMarkerHTML(x, y, radius = 4.5) {
+  return (
+    `<circle cx="${fmt(x)}" cy="${fmt(y)}" r="${radius}" fill="none" stroke="rgba(0,0,0,0.78)" stroke-width="2.8"/>` +
+    `<circle cx="${fmt(x)}" cy="${fmt(y)}" r="${radius}" fill="none" stroke="#fde047" stroke-width="1.6"/>`
+  );
+}
+
+function buildDiagnosticOverlayHTML({ barycenterSvg, groupRadiusSvg, targetSvg = null, clipId }) {
+  const b = barycenterSvg;
+  const parts = [];
+  const gr = Math.max(4, groupRadiusSvg);
+
+  // Cercle de groupement (RMS)
+  parts.push(
+    `<g clip-path="url(#${clipId})">` +
+      `<circle cx="${fmt(b.x)}" cy="${fmt(b.y)}" r="${fmt(gr)}" fill="rgba(255,255,255,0.06)" stroke="rgba(0,0,0,0.62)" stroke-width="3.6"/>` +
+      `<circle cx="${fmt(b.x)}" cy="${fmt(b.y)}" r="${fmt(gr)}" fill="none" stroke="#ffffff" stroke-width="1.8" stroke-dasharray="6 4"/>` +
+    `</g>`
+  );
+
+  // Repère de la cible visée + segment de dérive
+  if (targetSvg) {
+    if (Math.hypot(b.x - targetSvg.x, b.y - targetSvg.y) >= 4) {
+      parts.push(
+        `<line x1="${fmt(targetSvg.x)}" y1="${fmt(targetSvg.y)}" x2="${fmt(b.x)}" y2="${fmt(b.y)}" stroke="rgba(0,0,0,0.72)" stroke-width="3" stroke-linecap="round"/>` +
+        `<line x1="${fmt(targetSvg.x)}" y1="${fmt(targetSvg.y)}" x2="${fmt(b.x)}" y2="${fmt(b.y)}" stroke="#fde047" stroke-width="1.6" stroke-dasharray="3 3" stroke-linecap="round"/>`
+      );
+    }
+    parts.push(buildTargetMarkerHTML(targetSvg.x, targetSvg.y, 4.5));
+  }
+
+  // Croix du barycentre
+  const arm = 9;
+  parts.push(
+    `<g stroke-linecap="round">` +
+      `<line x1="${fmt(b.x - arm)}" y1="${fmt(b.y)}" x2="${fmt(b.x + arm)}" y2="${fmt(b.y)}" stroke="rgba(0,0,0,0.8)" stroke-width="4"/>` +
+      `<line x1="${fmt(b.x)}" y1="${fmt(b.y - arm)}" x2="${fmt(b.x)}" y2="${fmt(b.y + arm)}" stroke="rgba(0,0,0,0.8)" stroke-width="4"/>` +
+      `<line x1="${fmt(b.x - arm)}" y1="${fmt(b.y)}" x2="${fmt(b.x + arm)}" y2="${fmt(b.y)}" stroke="#ffffff" stroke-width="2"/>` +
+      `<line x1="${fmt(b.x)}" y1="${fmt(b.y - arm)}" x2="${fmt(b.x)}" y2="${fmt(b.y + arm)}" stroke="#ffffff" stroke-width="2"/>` +
+      `<circle cx="${fmt(b.x)}" cy="${fmt(b.y)}" r="2.2" fill="#ffffff" stroke="#000000" stroke-width="0.8"/>` +
+    `</g>`
+  );
+
+  return `<g style="pointer-events:none;">${parts.join('')}</g>`;
+}
+
+/* ---------- Heatmap de précision (x, y) sur cible complète ---------- */
 export function createPrecisionHeatmapSVG(rawPoints, precisionStats = null, { showOverlay = true, showDots = true } = {}) {
-  const points = sanitizePoints(rawPoints);
+  const points = sanitizePoints(rawPoints, 1.6);
+  const svgPoints = [];
+  for (const pt of points) {
+    const p = denormalizePoint(pt);
+    if (p) svgPoints.push(p);
+  }
+
   const uid = ++heatUidCounter;
   const clipId = `t20-hclip-${uid}`;
   const gradId = `t20-hgrad-${uid}`;
 
-  let defsHTML = `<clipPath id="${clipId}"><circle cx="${CX}" cy="${CY}" r="${R.miss}"/></clipPath>`;
-  let heatLayerHTML = '';
-
-  if (points.length > 0) {
-    const dataUrl = renderDensityDataURL(points);
-    if (dataUrl) {
-      heatLayerHTML = `<image href="${dataUrl}" x="0" y="0" width="${SIZE}" height="${SIZE}" clip-path="url(#${clipId})" preserveAspectRatio="none"/>`;
-    } else {
-      defsHTML +=
-        `<radialGradient id="${gradId}">` +
-          `<stop offset="0%" stop-color="#ef4444" stop-opacity="0.52"/>` +
-          `<stop offset="45%" stop-color="#f59e0b" stop-opacity="0.28"/>` +
-          `<stop offset="80%" stop-color="#38bdf8" stop-opacity="0.12"/>` +
-          `<stop offset="100%" stop-color="#38bdf8" stop-opacity="0"/>` +
-        `</radialGradient>`;
-      const recent = points.slice(-300);
-      heatLayerHTML =
-        `<g clip-path="url(#${clipId})">` +
-          recent.map((pt) => {
-            const p = denormalizePoint(pt);
-            return p ? `<circle cx="${fmt(p.x)}" cy="${fmt(p.y)}" r="18" fill="url(#${gradId})"/>` : '';
-          }).join('') +
-        `</g>`;
-    }
-  }
-
-  let dotsHTML = '';
-  if (showDots && points.length > 0 && points.length <= 120) {
-    dotsHTML =
-      `<g clip-path="url(#${clipId})">` +
-        points.map((pt) => {
-          const p = denormalizePoint(pt);
-          return p
-            ? `<circle cx="${fmt(p.x)}" cy="${fmt(p.y)}" r="2.5" fill="rgba(255,255,255,0.84)" stroke="rgba(0,0,0,0.68)" stroke-width="0.9"/>`
-            : '';
-        }).join('') +
-      `</g>`;
-  }
+  const heat = buildHeatLayerHTML(svgPoints, { clipId, gradId, sigmaScale: 1, fallbackRadius: 18 });
+  const dotsHTML = showDots ? buildDotsHTML(svgPoints, clipId, 2.5) : '';
 
   let overlayHTML = '';
   if (showOverlay && precisionStats?.hasDiagnostic && precisionStats.barycenter) {
-    const b = denormalizePoint(precisionStats.barycenter);
-    if (b) {
-      const parts = [];
-      const gr = Math.max(4, (Number(precisionStats.groupRadius) || 0) * R.doubleOut);
-
-      // Cercle de groupement (RMS)
-      parts.push(
-        `<g clip-path="url(#${clipId})">` +
-          `<circle cx="${fmt(b.x)}" cy="${fmt(b.y)}" r="${fmt(gr)}" fill="rgba(255,255,255,0.06)" stroke="rgba(0,0,0,0.62)" stroke-width="3.6"/>` +
-          `<circle cx="${fmt(b.x)}" cy="${fmt(b.y)}" r="${fmt(gr)}" fill="none" stroke="#ffffff" stroke-width="1.8" stroke-dasharray="6 4"/>` +
-        `</g>`
-      );
-
-      // Repère de la cible visée + segment de dérive
-      if (precisionStats.target) {
-        const t = denormalizePoint([precisionStats.target.cx, precisionStats.target.cy]);
-        if (t) {
-          if (Math.hypot(b.x - t.x, b.y - t.y) >= 4) {
-            parts.push(
-              `<line x1="${fmt(t.x)}" y1="${fmt(t.y)}" x2="${fmt(b.x)}" y2="${fmt(b.y)}" stroke="rgba(0,0,0,0.72)" stroke-width="3" stroke-linecap="round"/>` +
-              `<line x1="${fmt(t.x)}" y1="${fmt(t.y)}" x2="${fmt(b.x)}" y2="${fmt(b.y)}" stroke="#fde047" stroke-width="1.6" stroke-dasharray="3 3" stroke-linecap="round"/>`
-            );
-          }
-          parts.push(
-            `<circle cx="${fmt(t.x)}" cy="${fmt(t.y)}" r="4.5" fill="none" stroke="rgba(0,0,0,0.78)" stroke-width="2.8"/>` +
-            `<circle cx="${fmt(t.x)}" cy="${fmt(t.y)}" r="4.5" fill="none" stroke="#fde047" stroke-width="1.6"/>`
-          );
-        }
-      }
-
-      // Croix du barycentre
-      const arm = 9;
-      parts.push(
-        `<g stroke-linecap="round">` +
-          `<line x1="${fmt(b.x - arm)}" y1="${fmt(b.y)}" x2="${fmt(b.x + arm)}" y2="${fmt(b.y)}" stroke="rgba(0,0,0,0.8)" stroke-width="4"/>` +
-          `<line x1="${fmt(b.x)}" y1="${fmt(b.y - arm)}" x2="${fmt(b.x)}" y2="${fmt(b.y + arm)}" stroke="rgba(0,0,0,0.8)" stroke-width="4"/>` +
-          `<line x1="${fmt(b.x - arm)}" y1="${fmt(b.y)}" x2="${fmt(b.x + arm)}" y2="${fmt(b.y)}" stroke="#ffffff" stroke-width="2"/>` +
-          `<line x1="${fmt(b.x)}" y1="${fmt(b.y - arm)}" x2="${fmt(b.x)}" y2="${fmt(b.y + arm)}" stroke="#ffffff" stroke-width="2"/>` +
-          `<circle cx="${fmt(b.x)}" cy="${fmt(b.y)}" r="2.2" fill="#ffffff" stroke="#000000" stroke-width="0.8"/>` +
-        `</g>`
-      );
-
-      overlayHTML = `<g style="pointer-events:none;">${parts.join('')}</g>`;
+    const barycenterSvg = denormalizePoint(precisionStats.barycenter);
+    if (barycenterSvg) {
+      const targetSvg = precisionStats.target
+        ? denormalizePoint([precisionStats.target.cx, precisionStats.target.cy])
+        : null;
+      overlayHTML = buildDiagnosticOverlayHTML({
+        barycenterSvg,
+        groupRadiusSvg: (Number(precisionStats.groupRadius) || 0) * R.doubleOut,
+        targetSvg,
+        clipId
+      });
     }
   }
 
   return (
     `<svg viewBox="0 0 ${SIZE} ${SIZE}" role="img" aria-label="Carte de chaleur de précision">` +
-      `<defs>${defsHTML}</defs>` +
+      `<defs><clipPath id="${clipId}"><circle cx="${CX}" cy="${CY}" r="${R.miss}"/></clipPath>${heat.defs}</defs>` +
       `<g opacity="0.58">${getStaticBoardMarkup()}</g>` +
-      heatLayerHTML +
+      heat.markup +
       dotsHTML +
       overlayHTML +
+    `</svg>`
+  );
+}
+
+/* ---------- Viseur centré de dérive relative (dx, dy) ---------- */
+function pickReticleSpanMm(points, relStats) {
+  if (!points || points.length === 0) return 90;
+  const distsMm = points
+    .map((pt) => Math.hypot(pt[0], pt[1]) * OFFICIAL_DOUBLE_OUT_MM)
+    .sort((a, b) => a - b);
+  const p92 = distsMm[Math.min(distsMm.length - 1, Math.floor(distsMm.length * 0.92))] || 45;
+  const diagReach = relStats?.hasDiagnostic
+    ? (Number(relStats.offsetMm) || 0) + (Number(relStats.groupRadiusMm) || 0) * 1.15
+    : 0;
+  const needed = Math.max(p92 * 1.15, diagReach * 1.08, 45);
+  if (needed <= 60) return 60;
+  if (needed <= 90) return 90;
+  if (needed <= 120) return 120;
+  return 150;
+}
+
+export function createRelativeReticleSVG(rawRelPoints, relStats = null, { showOverlay = true, showDots = true } = {}) {
+  const points = Array.isArray(relStats?.points)
+    ? relStats.points
+    : sanitizePoints(rawRelPoints, 2.6);
+
+  const reticleR = 180;
+  const spanMm = pickReticleSpanMm(points, relStats);
+  const pxPerMm = reticleR / spanMm;
+  const stepMm = spanMm / 3;
+
+  const svgPoints = points.map((pt) => ({
+    x: CX + pt[0] * OFFICIAL_DOUBLE_OUT_MM * pxPerMm,
+    y: CY + pt[1] * OFFICIAL_DOUBLE_OUT_MM * pxPerMm
+  }));
+
+  const uid = ++heatUidCounter;
+  const clipId = `t20-rclip-${uid}`;
+  const gradId = `t20-rgrad-${uid}`;
+
+  const heat = buildHeatLayerHTML(svgPoints, { clipId, gradId, sigmaScale: 1.25, fallbackRadius: 24 });
+  const dotsHTML = showDots ? buildDotsHTML(svgPoints, clipId, 2.8) : '';
+
+  const hasDiag = Boolean(showOverlay && relStats?.hasDiagnostic && relStats.barycenter);
+  let overlayHTML = '';
+  if (hasDiag) {
+    const barycenterSvg = {
+      x: CX + relStats.barycenter[0] * OFFICIAL_DOUBLE_OUT_MM * pxPerMm,
+      y: CY + relStats.barycenter[1] * OFFICIAL_DOUBLE_OUT_MM * pxPerMm
+    };
+    overlayHTML = buildDiagnosticOverlayHTML({
+      barycenterSvg,
+      groupRadiusSvg: (Number(relStats.groupRadius) || 0) * OFFICIAL_DOUBLE_OUT_MM * pxPerMm,
+      targetSvg: { x: CX, y: CY },
+      clipId
+    });
+  } else {
+    overlayHTML = `<g style="pointer-events:none;">${buildTargetMarkerHTML(CX, CY, 5)}</g>`;
+  }
+
+  const ringsHTML = [1, 2, 3].map((k) => {
+    const r = fmt((reticleR * k) / 3);
+    const mm = Math.round(stepMm * k);
+    const label = k === 3 ? `${mm} mm` : String(mm);
+    const dash = k === 3 ? '' : ' stroke-dasharray="4 4"';
+    const opacity = k === 3 ? '0.68' : '0.42';
+    return (
+      `<circle cx="${CX}" cy="${CY}" r="${r}" fill="none" stroke="var(--board-wire)" stroke-width="${k === 3 ? 1.6 : 1.1}" stroke-opacity="${opacity}"${dash}/>` +
+      `<text x="${CX + 5}" y="${fmt(CY - (reticleR * k) / 3 + 13)}" fill="var(--board-number)" opacity="0.62" font-family="var(--font-sans)" font-size="11" font-weight="700" text-anchor="start">${label}</text>`
+    );
+  }).join('');
+
+  const axesHTML =
+    `<g stroke="var(--board-wire)" stroke-width="1.1" stroke-opacity="0.38">` +
+      `<line x1="${CX - reticleR}" y1="${CY}" x2="${CX + reticleR}" y2="${CY}"/>` +
+      `<line x1="${CX}" y1="${CY - reticleR}" x2="${CX}" y2="${CY + reticleR}"/>` +
+    `</g>`;
+
+  const dirLabelsHTML =
+    `<g fill="var(--board-number)" opacity="0.7" font-family="var(--font-sans)" font-size="11.5" font-weight="800" letter-spacing="0.06em" text-anchor="middle" dominant-baseline="central">` +
+      `<text x="${CX}" y="${CY - reticleR - 28}">HAUT</text>` +
+      `<text x="${CX}" y="${CY + reticleR + 28}">BAS</text>` +
+      `<text x="${CX - reticleR - 32}" y="${CY}">GAUCHE</text>` +
+      `<text x="${CX + reticleR + 32}" y="${CY}">DROITE</text>` +
+    `</g>`;
+
+  return (
+    `<svg viewBox="0 0 ${SIZE} ${SIZE}" role="img" aria-label="Viseur centré de dérive relative">` +
+      `<defs><clipPath id="${clipId}"><circle cx="${CX}" cy="${CY}" r="${reticleR}"/></clipPath>${heat.defs}</defs>` +
+      `<circle cx="${CX}" cy="${CY}" r="${R.miss}" fill="var(--board-ring)" stroke="var(--board-ring-border)" stroke-width="2"/>` +
+      `<circle cx="${CX}" cy="${CY}" r="${reticleR}" fill="rgba(0,0,0,0.22)"/>` +
+      axesHTML +
+      ringsHTML +
+      heat.markup +
+      dotsHTML +
+      overlayHTML +
+      dirLabelsHTML +
     `</svg>`
   );
 }
