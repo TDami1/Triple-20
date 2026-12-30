@@ -15,6 +15,9 @@ const EXPORT_APP_ID = 'triple-20';
 const EXPORT_VERSION = 1;
 const MAX_HISTORY_ITEMS = 500;
 
+export const MAX_PRECISION_POINTS_PER_PROFILE = 3000;
+const MAX_GUEST_PRECISION_POINTS = 1500;
+
 export const UI_THEMES = [
   { id: 'carbon', label: 'Carbone', themeColor: '#0e1014', bg: '#0e1014', surface: '#1e222e', accent: '#f43f5e' },
   { id: 'tv', label: 'Tournoi TV', themeColor: '#070d1a', bg: '#070d1a', surface: '#14223d', accent: '#38bdf8' },
@@ -58,7 +61,8 @@ export const DEFAULT_SETTINGS = {
   voiceURI: '',
   voiceRate: 1.05,
   wakeLockEnabled: true,
-  animationsEnabled: true
+  animationsEnabled: true,
+  precisionHeatmapEnabled: true
 };
 
 function readJSON(key, fallback) {
@@ -93,6 +97,65 @@ function cloneFallback(val) {
   if (val === null || val === undefined) return val;
   if (typeof val === 'object') return JSON.parse(JSON.stringify(val));
   return val;
+}
+
+function sanitizeHitPoints(raw) {
+  if (!Array.isArray(raw) || raw.length === 0) return [];
+  const out = [];
+  for (const pt of raw) {
+    if (!Array.isArray(pt) || pt.length < 2) continue;
+    const x = Number(pt[0]);
+    const y = Number(pt[1]);
+    if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
+    if (Math.abs(x) > 1.6 || Math.abs(y) > 1.6) continue;
+    out.push([Math.round(x * 1000) / 1000, Math.round(y * 1000) / 1000]);
+  }
+  return out;
+}
+
+function cloneAndSanitizeEntry(entry) {
+  if (!entry || typeof entry !== 'object') return entry;
+  const players = Array.isArray(entry.players)
+    ? entry.players.map((pl) => {
+        if (!pl || typeof pl !== 'object') return pl;
+        const copy = { ...pl };
+        const pts = sanitizeHitPoints(copy.hitPoints);
+        if (pts.length > 0) copy.hitPoints = pts;
+        else delete copy.hitPoints;
+        return copy;
+      })
+    : [];
+  return { ...entry, players };
+}
+
+/**
+ * Plafonne les coordonnées (x, y) conservées dans l'historique (trié du plus récent au plus ancien)
+ * sans jamais toucher aux scores ni aux compteurs hitsByZone.
+ */
+function trimHistoryPrecisionPoints(history) {
+  const remaining = new Map();
+  for (const entry of history) {
+    if (!entry || !Array.isArray(entry.players)) continue;
+    for (const pl of entry.players) {
+      if (!pl || !Array.isArray(pl.hitPoints) || pl.hitPoints.length === 0) {
+        if (pl && 'hitPoints' in pl) delete pl.hitPoints;
+        continue;
+      }
+      const key = !pl.isGuest && pl.profileId ? `p:${pl.profileId}` : '__guest__';
+      const cap = key === '__guest__' ? MAX_GUEST_PRECISION_POINTS : MAX_PRECISION_POINTS_PER_PROFILE;
+      const budget = remaining.has(key) ? remaining.get(key) : cap;
+
+      if (budget <= 0) {
+        delete pl.hitPoints;
+      } else if (pl.hitPoints.length <= budget) {
+        remaining.set(key, budget - pl.hitPoints.length);
+      } else {
+        pl.hitPoints = pl.hitPoints.slice(-budget);
+        remaining.set(key, 0);
+      }
+    }
+  }
+  return history;
 }
 
 export function generateId(prefix = 'id') {
@@ -194,10 +257,11 @@ export function loadHistory() {
 
 export function addHistoryEntry(entry) {
   const list = loadHistory();
-  list.unshift(entry);
+  list.unshift(cloneAndSanitizeEntry(entry));
   if (list.length > MAX_HISTORY_ITEMS) {
     list.length = MAX_HISTORY_ITEMS;
   }
+  trimHistoryPrecisionPoints(list);
   writeJSON(KEYS.history, list);
   return list;
 }
@@ -277,7 +341,9 @@ export function importAllData(rawText) {
     writeJSON(KEYS.lastConfig, lastConfig);
   }
   if (Array.isArray(history)) {
-    writeJSON(KEYS.history, history.slice(0, MAX_HISTORY_ITEMS));
+    const cleaned = history.slice(0, MAX_HISTORY_ITEMS).map(cloneAndSanitizeEntry);
+    trimHistoryPrecisionPoints(cleaned);
+    writeJSON(KEYS.history, cleaned);
   }
   if (activeMatch && activeMatch.match) {
     writeJSON(KEYS.activeMatch, activeMatch);
