@@ -872,15 +872,36 @@ export function renderProfilesScreen(container, {
     const activeMode = orderedModes.find((m) => m.id === selectedModeId) || orderedModes[0];
     const stats = activeMode ? computeProfileModeStats(history, activeProfile.id, activeMode.id, heatmapScope) : null;
 
+    let overviewHTML = '';
+    if (stats) {
+      const showWins = Boolean(activeMode?.id !== 'freePlay' && (stats.multiMatches || 0) > 0);
+      const hasMixedSoloMulti = showWins && stats.multiMatches < stats.matchesPlayed;
+      const overviewBoxes = [
+        { label: 'Parties', value: String(stats.matchesPlayed) },
+        ...(showWins
+          ? [
+              {
+                label: hasMixedSoloMulti ? 'Victoires (multi)' : 'Victoires',
+                value: hasMixedSoloMulti ? `${stats.multiWins}/${stats.multiMatches}` : String(stats.multiWins)
+              },
+              { label: 'Taux victoire', value: `${stats.winRate}%` }
+            ]
+          : []),
+        { label: 'Fléchettes', value: String(stats.totalDarts) }
+      ];
+      const gridStyle = overviewBoxes.length === 2
+        ? ' style="grid-template-columns:repeat(2, minmax(0, 1fr));"'
+        : '';
+      overviewHTML =
+        `<div class="stats-grid"${gridStyle}>` +
+          overviewBoxes.map((b) => `<div class="stat-box"><span class="stat-box__val tabular">${escapeHTML(b.value)}</span><span class="stat-box__label">${escapeHTML(b.label)}</span></div>`).join('') +
+        `</div>`;
+    }
+
     const statsPanelHTML = !stats
       ? `<div class="card empty-state text-sm">Aucune partie enregistrée en <strong>${escapeHTML(activeMode?.name || '')}</strong> pour ${escapeHTML(activeProfile.name)}.</div>`
       : `<div class="stack-md">` +
-          `<div class="stats-grid">` +
-            `<div class="stat-box"><span class="stat-box__val tabular">${stats.matchesPlayed}</span><span class="stat-box__label">Parties</span></div>` +
-            `<div class="stat-box"><span class="stat-box__val tabular">${stats.wins}</span><span class="stat-box__label">Victoires</span></div>` +
-            `<div class="stat-box"><span class="stat-box__val tabular">${stats.winRate}%</span><span class="stat-box__label">Taux victoire</span></div>` +
-            `<div class="stat-box"><span class="stat-box__val tabular">${stats.totalDarts}</span><span class="stat-box__label">Fléchettes</span></div>` +
-          `</div>` +
+          overviewHTML +
           (stats.specific.length > 0
             ? `<div class="card stack-xs">` +
                 `<div class="section-title">${escapeHTML(activeMode.name)} — Détails</div>` +
