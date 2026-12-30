@@ -1,5 +1,5 @@
 /* ==========================================================================
-   TRIPLE 20 — Composants & Écrans hors-jeu (v2.1.0)
+   TRIPLE 20 — Composants & Écrans hors-jeu (v2.3.0)
    ========================================================================== */
 
 /* ---------- En-tête de page ---------- */
@@ -297,7 +297,7 @@
   line-height: 1;
 }
 
-/* Boucle de la fléchette dans le triple 20 (cycle de 5 s synchronisé) */
+/* Boucle de la fléchette dans le triple 20 (cycle de 2.5 s synchronisé) */
 .home-hero__logo.is-animated .hero-dart {
   animation: heroDartLoop 2.5s cubic-bezier(0.16, 0.92, 0.28, 1) infinite both;
 }
@@ -318,7 +318,7 @@
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 12px;
+  gap: 10px;
 }
 
 .home-play-btn {
@@ -330,12 +330,33 @@
   letter-spacing: -0.01em;
 }
 
+.home-train-btn {
+  width: 100%;
+  min-height: 48px;
+  border-radius: var(--radius-full);
+  font-size: 0.96rem;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+  background: var(--bg-surface);
+  border-color: var(--border-strong);
+}
+
+.home-train-btn:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--accent) 38%, transparent);
+  background: var(--bg-surface-2);
+}
+
+.home-train-btn svg {
+  color: var(--accent);
+}
+
 .home-context-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 8px;
   max-width: 100%;
+  margin-top: 2px;
   padding: 8px 16px;
   border-radius: var(--radius-full);
   font-size: 0.82rem;
@@ -537,6 +558,17 @@
   transform: scale(0.985);
 }
 
+.mode-row--featured {
+  border-color: color-mix(in srgb, var(--accent) 44%, transparent);
+  background: linear-gradient(135deg, color-mix(in srgb, var(--accent) 11%, var(--bg-surface)), var(--bg-surface));
+  box-shadow: var(--shadow-sm), 0 0 0 2px color-mix(in srgb, var(--accent) 14%, transparent);
+}
+
+.mode-row--featured:hover {
+  border-color: color-mix(in srgb, var(--accent) 62%, transparent);
+  background: linear-gradient(135deg, color-mix(in srgb, var(--accent) 16%, var(--bg-surface)), var(--bg-surface-2));
+}
+
 .mode-row.is-soon {
   opacity: 0.56;
   cursor: default;
@@ -576,6 +608,14 @@
   display: flex;
   flex-direction: column;
   gap: 2px;
+}
+
+.mode-row__head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  flex-wrap: wrap;
 }
 
 .mode-row__title {
@@ -649,6 +689,186 @@
 .upcoming-wrap {
   margin-top: 8px;
   padding-bottom: 18px;
+}
+
+/* ---------- Entraînement solo & Grades ---------- */
+.grade-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: var(--radius-full);
+  font-size: 0.68rem;
+  font-weight: 800;
+  letter-spacing: 0.01em;
+  line-height: 1.2;
+  color: var(--grade-color);
+  background: var(--grade-bg);
+  border: 1px solid color-mix(in srgb, var(--grade-color) 42%, transparent);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.grade-badge svg {
+  width: 11px;
+  height: 11px;
+  flex-shrink: 0;
+}
+
+.grade-badge--md {
+  padding: 4px 10px;
+  font-size: 0.78rem;
+  gap: 5px;
+}
+
+.grade-badge--md svg {
+  width: 13px;
+  height: 13px;
+}
+
+.grade-badge--lg {
+  padding: 6px 14px;
+  font-size: 0.9rem;
+  gap: 6px;
+}
+
+.grade-badge--lg svg {
+  width: 15px;
+  height: 15px;
+}
+
+.grade-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
+  border-radius: var(--radius-md);
+  background: linear-gradient(135deg, var(--grade-bg, var(--bg-surface-2)), var(--bg-surface));
+  border: 1px solid color-mix(in srgb, var(--grade-color, var(--border-strong)) 45%, transparent);
+}
+
+.grade-card__top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.grade-card__left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.grade-card__icon {
+  width: 34px;
+  height: 34px;
+  border-radius: var(--radius-sm);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--grade-bg);
+  color: var(--grade-color);
+  border: 1px solid color-mix(in srgb, var(--grade-color) 35%, transparent);
+  flex-shrink: 0;
+}
+
+.grade-card__kicker {
+  font-size: 0.66rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--text-muted);
+}
+
+.grade-card__title-row {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.grade-card__title {
+  font-size: 1.02rem;
+  font-weight: 900;
+  color: var(--grade-color);
+  line-height: 1.15;
+}
+
+.grade-card__sub {
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.grade-card__level {
+  font-size: 0.72rem;
+  font-weight: 800;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.grade-pips {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 4px;
+}
+
+.grade-pip {
+  height: 5px;
+  border-radius: var(--radius-full);
+  background: var(--bg-surface-3);
+}
+
+.grade-pip.is-filled {
+  background: var(--pip-color, var(--grade-color));
+}
+
+.grade-card__hint {
+  font-size: 0.74rem;
+  color: var(--text-secondary);
+  line-height: 1.3;
+}
+
+.grade-card--unranked {
+  background: var(--bg-surface);
+  border: 1px dashed var(--border-strong);
+  padding: 10px 12px;
+  font-size: 0.78rem;
+  color: var(--text-muted);
+  text-align: center;
+}
+
+.end-award-icon {
+  width: 52px;
+  height: 52px;
+  margin: 0 auto 2px;
+  border-radius: var(--radius-full);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--grade-bg);
+  color: var(--grade-color);
+  border: 1.5px solid color-mix(in srgb, var(--grade-color) 48%, transparent);
+}
+
+.training-duration-note {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  font-size: 0.72rem;
+  color: var(--text-muted);
+}
+
+.training-profile-note {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
 }
 
 /* ---------- Cartes & formulaires (Setup / Paramètres) ---------- */
@@ -1181,6 +1401,11 @@
   opacity: 0.42;
 }
 
+.player-chip.is-active-solo {
+  border-color: var(--accent);
+  background: var(--bg-surface-3);
+}
+
 .roster-list {
   display: flex;
   flex-direction: column;
@@ -1281,13 +1506,18 @@
 /* ---------- Profils, Statistiques & Historique ---------- */
 .stats-grid {
   display: grid;
-  grid-template-columns: repeat(2, 1fr);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 10px;
 }
 
+.stats-grid--3 {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
 @media (min-width: 560px) {
-  .stats-grid {
-    grid-template-columns: repeat(4, 1fr);
+  .stats-grid:not(.stats-grid--2):not(.stats-grid--3) {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
   }
 }
 
@@ -1299,12 +1529,14 @@
   display: flex;
   flex-direction: column;
   gap: 2px;
+  min-width: 0;
 }
 
 .stat-box__val {
   font-size: 1.3rem;
   font-weight: 900;
   letter-spacing: -0.02em;
+  line-height: 1.15;
 }
 
 .stat-box__label {
