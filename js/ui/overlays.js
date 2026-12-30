@@ -1,5 +1,5 @@
 /* ==========================================================================
-   TRIPLE 20 — Modales, Tiroir en jeu, Toasts & Blocs Stats partagés
+   TRIPLE 20 — Modales, Tiroir en jeu, Toasts & Blocs Stats / Grades partagés
    ========================================================================== */
 
 import {
@@ -15,6 +15,11 @@ import {
   formatShortDate,
   formatDuration
 } from '../core/stats.js';
+import {
+  isTrainingMode,
+  evaluateTrainingGrade,
+  TRAINING_GRADES
+} from '../core/training.js';
 import { createHeatmapSVG } from './dartboard.js';
 import { escapeHTML, icon, getSchemaSVG } from './visuals.js';
 
@@ -148,6 +153,66 @@ export function showToast(message, type = 'info', duration = 2200) {
   }, duration);
 }
 
+/* ---------- Blocs Grades partagés (réutilisés par screens.js) ---------- */
+function getUnrankedHint(modeId) {
+  if (modeId === 'game121') return 'Termine au moins 3 essais pour obtenir un grade.';
+  if (modeId === 'catch40') return 'Termine au moins 5 cibles pour obtenir un grade.';
+  if (modeId === 'jdc') return 'Termine les 19 volées pour obtenir ton grade et ta couleur JDC.';
+  if (modeId === 'routine') return 'Termine les 3 étapes pour obtenir un grade.';
+  return 'Session trop courte pour obtenir un grade.';
+}
+
+export function renderGradeBadgeHTML(grade, { size = 'sm', showIcon = false, showSublabel = false } = {}) {
+  if (!grade) return '';
+  const sizeCls = size === 'lg' ? ' grade-badge--lg' : size === 'md' ? ' grade-badge--md' : '';
+  const iconHTML = showIcon ? icon('award', size === 'lg' ? 15 : size === 'md' ? 13 : 11) : '';
+  const text = showSublabel && grade.sublabel
+    ? `${grade.label} · ${grade.sublabel}`
+    : grade.label;
+  return (
+    `<span class="grade-badge${sizeCls}" style="--grade-color:${escapeHTML(grade.color)};--grade-bg:${escapeHTML(grade.bg)};">` +
+      `${iconHTML}<span>${escapeHTML(text)}</span>` +
+    `</span>`
+  );
+}
+
+export function renderGradeCardHTML(grade, { modeId = '', kicker = 'Grade obtenu', showUnranked = true } = {}) {
+  if (!grade) {
+    return showUnranked
+      ? `<div class="grade-card grade-card--unranked">${escapeHTML(getUnrankedHint(modeId))}</div>`
+      : '';
+  }
+
+  const pipsHTML = TRAINING_GRADES.map((g) => {
+    const filled = g.level <= grade.level;
+    return `<span class="grade-pip${filled ? ' is-filled' : ''}"${filled ? ` style="--pip-color:${escapeHTML(g.color)};"` : ''}></span>`;
+  }).join('');
+
+  const hintText = grade.nextHint
+    ? `Prochain palier : ${grade.nextHint}`
+    : 'Grade maximal atteint !';
+
+  return (
+    `<div class="grade-card" style="--grade-color:${escapeHTML(grade.color)};--grade-bg:${escapeHTML(grade.bg)};">` +
+      `<div class="grade-card__top">` +
+        `<div class="grade-card__left">` +
+          `<span class="grade-card__icon">${icon('award', 18)}</span>` +
+          `<div style="min-width:0;">` +
+            `<div class="grade-card__kicker">${escapeHTML(kicker)}</div>` +
+            `<div class="grade-card__title-row">` +
+              `<span class="grade-card__title">${escapeHTML(grade.label)}</span>` +
+              (grade.sublabel ? `<span class="grade-card__sub">${escapeHTML(grade.sublabel)}</span>` : '') +
+            `</div>` +
+          `</div>` +
+        `</div>` +
+        `<span class="grade-card__level tabular">${grade.level}/${TRAINING_GRADES.length}</span>` +
+      `</div>` +
+      `<div class="grade-pips" aria-hidden="true">${pipsHTML}</div>` +
+      `<div class="grade-card__hint">${escapeHTML(hintText)}</div>` +
+    `</div>`
+  );
+}
+
 /* ---------- Blocs Stats partagés (réutilisés par screens.js) ---------- */
 export function renderDistributionHTML(hitsByZone) {
   const d = computeDistribution(hitsByZone);
@@ -216,6 +281,24 @@ function renderRankingsHTML(rankings = []) {
   );
 }
 
+function renderTrainingRecapHTML(summary, player, mode, grade) {
+  const boxes = buildPlayerMatchStatBoxes(summary.modeId, player, mode);
+  const gridHTML =
+    `<div class="stats-grid">` +
+      boxes.map((b) => `<div class="stat-box"><span class="stat-box__val tabular" style="font-size:1.12rem;">${escapeHTML(b.value)}</span><span class="stat-box__label">${escapeHTML(b.label)}</span></div>`).join('') +
+    `</div>`;
+  const durationHTML = summary.durationMs
+    ? `<div class="training-duration-note">${icon('clock', 13)}<span>Durée : ${escapeHTML(formatDuration(summary.durationMs))} · à titre indicatif</span></div>`
+    : '';
+  return (
+    `<div class="stack-sm">` +
+      renderGradeCardHTML(grade, { modeId: summary.modeId }) +
+      gridHTML +
+      durationHTML +
+    `</div>`
+  );
+}
+
 /* ---------- Confirmation ---------- */
 export function openConfirmModal({
   title = 'Confirmation',
@@ -251,6 +334,7 @@ export function openRulesModal(mode) {
   const id = 'rules';
   const rules = mode.rules || { goal: mode.shortDesc, howTo: [], win: '' };
   const schema = rules.schema ? getSchemaSVG(rules.schema) : '';
+  const winHeading = isTrainingMode(mode.id) ? 'Évaluation & grade' : 'Comment gagner';
 
   const bodyHTML =
     `<div class="stack-sm">` +
@@ -264,7 +348,7 @@ export function openRulesModal(mode) {
         (schema ? `<div class="rules-schema">${schema}</div>` : '') +
       `</div>` +
       (rules.win
-        ? `<div class="rules-block"><h4>Comment gagner</h4><p class="text-sm text-muted" style="line-height:1.45;">${escapeHTML(rules.win)}</p></div>`
+        ? `<div class="rules-block"><h4>${winHeading}</h4><p class="text-sm text-muted" style="line-height:1.45;">${escapeHTML(rules.win)}</p></div>`
         : '') +
     `</div>`;
 
@@ -705,8 +789,15 @@ function buildPlayerMatchStatBoxes(modeId, pl, mode) {
 export function openMatchStatsModal({ summary, mode = null, title = 'Statistiques du match', isLive = false }) {
   if (!summary) return;
   const id = 'match-stats';
+  const isSolo = (summary.players || []).length <= 1;
+  const isSoloTraining = !isLive && isSolo && isTrainingMode(summary.modeId);
+  const soloPlayer = isSolo ? (summary.players?.[0] || null) : null;
+  const trainingGrade = isSoloTraining && soloPlayer
+    ? evaluateTrainingGrade(summary.modeId, soloPlayer.modeStats, summary.options)
+    : null;
+
   let activeTab = isLive ? 'stats' : 'ranking'; // 'ranking' | 'turns' | 'stats'
-  const defaultPlayer = summary.players?.length === 1 ? summary.players[0].id : 'ALL';
+  const defaultPlayer = isSolo ? summary.players?.[0]?.id : 'ALL';
   let selectedStatPlayer = defaultPlayer;
   let selectedTurnPlayer = defaultPlayer;
 
@@ -723,15 +814,18 @@ export function openMatchStatsModal({ summary, mode = null, title = 'Statistique
   function render() {
     const metaParts = [summary.modeName, summary.subtitle];
     if (!isLive && summary.finishedAt) metaParts.push(formatShortDate(summary.finishedAt));
-    if (!isLive && summary.durationMs) metaParts.push(formatDuration(summary.durationMs));
+    if (!isLive && !isSoloTraining && summary.durationMs) metaParts.push(formatDuration(summary.durationMs));
     const metaLine = metaParts.filter(Boolean).join(' · ');
 
     const turnsCount = Array.isArray(summary.turnHistory) ? summary.turnHistory.length : 0;
     const turnsLabel = turnsCount > 0 ? `Volées (${turnsCount})` : 'Volées';
+    const firstTabLabel = isSoloTraining ? 'Résumé' : isLive ? 'Classement' : 'Podium';
 
     let content = '';
     if (activeTab === 'ranking') {
-      content = renderRankingsHTML(summary.rankings);
+      content = isSoloTraining && soloPlayer
+        ? renderTrainingRecapHTML(summary, soloPlayer, mode, trainingGrade)
+        : renderRankingsHTML(summary.rankings);
     } else if (activeTab === 'turns') {
       content = buildTurnsHistoryContent(summary, selectedTurnPlayer, { reverse: isLive });
     } else {
@@ -746,7 +840,7 @@ export function openMatchStatsModal({ summary, mode = null, title = 'Statistique
       `<div class="stack-md">` +
         `<div class="text-xs text-muted">${escapeHTML(metaLine)}${summary.recordStats === false ? ' · <span class="pill">Hors-stats</span>' : ''}</div>` +
         `<div class="segmented">` +
-          `<button type="button" class="segmented__btn${activeTab === 'ranking' ? ' is-active' : ''}" data-mtab="ranking">${isLive ? 'Classement' : 'Podium'}</button>` +
+          `<button type="button" class="segmented__btn${activeTab === 'ranking' ? ' is-active' : ''}" data-mtab="ranking">${firstTabLabel}</button>` +
           `<button type="button" class="segmented__btn${activeTab === 'turns' ? ' is-active' : ''}" data-mtab="turns">${turnsLabel}</button>` +
           `<button type="button" class="segmented__btn${activeTab === 'stats' ? ' is-active' : ''}" data-mtab="stats">Stats</button>` +
         `</div>` +
@@ -784,19 +878,27 @@ export function openMatchStatsModal({ summary, mode = null, title = 'Statistique
   pushOverlay({ id, element: backdrop, dismissible: true });
 }
 
-/* ---------- Écran de fin de match (strictement 2 boutons : Accueil & Revanche) ---------- */
+/* ---------- Écran de fin de match (2 boutons : Accueil & Revanche / Refaire) ---------- */
 export function openEndMatchModal({ summary, mode = null, onHome, onRematch }) {
   if (!summary) return;
   const id = 'end-match';
   let activeTab = 'ranking'; // 'ranking' | 'turns' | 'stats'
-  const defaultPlayer = summary.players?.length === 1 ? summary.players[0].id : 'ALL';
+  const isSolo = (summary.players || []).length <= 1;
+  const isSoloTraining = isSolo && isTrainingMode(summary.modeId);
+  const soloPlayer = isSolo ? (summary.players?.[0] || null) : null;
+  const trainingGrade = isSoloTraining && soloPlayer
+    ? evaluateTrainingGrade(summary.modeId, soloPlayer.modeStats, summary.options)
+    : null;
+
+  const defaultPlayer = isSolo ? summary.players?.[0]?.id : 'ALL';
   let selectedStatPlayer = defaultPlayer;
   let selectedTurnPlayer = defaultPlayer;
 
   const winners = (summary.rankings || []).filter((r) => r.isWinner);
-  const isSolo = (summary.players || []).length <= 1;
   let headline = 'Partie terminée';
-  if (!isSolo && winners.length === 1) {
+  if (isSoloTraining) {
+    headline = 'Entraînement terminé';
+  } else if (!isSolo && winners.length === 1) {
     headline = `Victoire de ${winners[0].name} !`;
   } else if (!isSolo && winners.length > 1) {
     headline = `Égalité ! (${winners.map((w) => w.name).join(' & ')})`;
@@ -804,40 +906,53 @@ export function openEndMatchModal({ summary, mode = null, onHome, onRematch }) {
     headline = 'Session terminée';
   }
 
+  const heroVisualHTML = isSoloTraining && trainingGrade
+    ? `<div class="end-award-icon" style="--grade-color:${escapeHTML(trainingGrade.color)};--grade-bg:${escapeHTML(trainingGrade.bg)};">${icon('award', 28)}</div>`
+    : `<div style="font-size:2rem;line-height:1;">${winners.length && !isSolo ? '🏆' : '🎯'}</div>`;
+
+  const replayLabel = isSoloTraining ? 'Refaire' : 'Revanche';
+
   const backdrop = createModalBackdrop({
     title: summary.modeName || 'Fin de partie',
     large: true,
     bodyHTML: '',
     footerHTML:
       `<button type="button" class="btn btn--secondary" style="flex:1;" data-home>${icon('home')} Accueil</button>` +
-      `<button type="button" class="btn btn--primary" style="flex:1;" data-rematch>${icon('replay')} Revanche</button>`,
+      `<button type="button" class="btn btn--primary" style="flex:1;" data-rematch>${icon('replay')} ${replayLabel}</button>`,
     dismissible: false
   });
 
   const body = backdrop.querySelector('.modal__body');
 
   function render() {
-    const subParts = [summary.subtitle, formatDuration(summary.durationMs)].filter(Boolean).join(' · ');
+    const subParts = isSoloTraining
+      ? [summary.subtitle, soloPlayer?.dartsThrown ? `${soloPlayer.dartsThrown} fl.` : ''].filter(Boolean).join(' · ')
+      : [summary.subtitle, formatDuration(summary.durationMs)].filter(Boolean).join(' · ');
+
     const turnsCount = Array.isArray(summary.turnHistory) ? summary.turnHistory.length : 0;
     const turnsLabel = turnsCount > 0 ? `Volées (${turnsCount})` : 'Volées';
-
-    const playerLines = (summary.players || []).map((p) => {
-      const boxes = buildPlayerMatchStatBoxes(summary.modeId, p, mode);
-      const compact = boxes.map((b) => `${b.label} : <strong>${escapeHTML(b.value)}</strong>`).join(' · ');
-      return (
-        `<div class="row" style="padding:8px 10px;border-radius:var(--radius-sm);background:var(--bg-surface);border:1px solid var(--border);">` +
-          `<span class="avatar avatar--sm" style="--player-color:${escapeHTML(p.color)}">${escapeHTML(p.emoji)}</span>` +
-          `<div class="roster-item__info">` +
-            `<div class="text-sm fw-bold truncate">${escapeHTML(p.name)}</div>` +
-            `<div class="text-xs text-muted tabular">${compact}</div>` +
-          `</div>` +
-        `</div>`
-      );
-    }).join('');
+    const firstTabLabel = isSoloTraining ? 'Résumé' : 'Classement';
 
     let content = '';
     if (activeTab === 'ranking') {
-      content = `<div class="stack-sm">${renderRankingsHTML(summary.rankings)}<div class="stack-xs" style="margin-top:4px;">${playerLines}</div></div>`;
+      if (isSoloTraining && soloPlayer) {
+        content = renderTrainingRecapHTML(summary, soloPlayer, mode, trainingGrade);
+      } else {
+        const playerLines = (summary.players || []).map((p) => {
+          const boxes = buildPlayerMatchStatBoxes(summary.modeId, p, mode);
+          const compact = boxes.map((b) => `${b.label} : <strong>${escapeHTML(b.value)}</strong>`).join(' · ');
+          return (
+            `<div class="row" style="padding:8px 10px;border-radius:var(--radius-sm);background:var(--bg-surface);border:1px solid var(--border);">` +
+              `<span class="avatar avatar--sm" style="--player-color:${escapeHTML(p.color)}">${escapeHTML(p.emoji)}</span>` +
+              `<div class="roster-item__info">` +
+                `<div class="text-sm fw-bold truncate">${escapeHTML(p.name)}</div>` +
+                `<div class="text-xs text-muted tabular">${compact}</div>` +
+              `</div>` +
+            `</div>`
+          );
+        }).join('');
+        content = `<div class="stack-sm">${renderRankingsHTML(summary.rankings)}<div class="stack-xs" style="margin-top:4px;">${playerLines}</div></div>`;
+      }
     } else if (activeTab === 'turns') {
       content = buildTurnsHistoryContent(summary, selectedTurnPlayer, { reverse: false });
     } else {
@@ -851,12 +966,12 @@ export function openEndMatchModal({ summary, mode = null, onHome, onRematch }) {
     body.innerHTML =
       `<div class="stack-md">` +
         `<div class="text-center stack-xs" style="padding:4px 0 2px;">` +
-          `<div style="font-size:2rem;line-height:1;">${winners.length && !isSolo ? '🏆' : '🎯'}</div>` +
+          heroVisualHTML +
           `<h2 style="font-size:1.3rem;font-weight:900;letter-spacing:-0.02em;">${escapeHTML(headline)}</h2>` +
           `<div class="text-xs text-muted">${escapeHTML(subParts)}${summary.recordStats === false ? ' · Hors-stats' : ''}</div>` +
         `</div>` +
         `<div class="segmented">` +
-          `<button type="button" class="segmented__btn${activeTab === 'ranking' ? ' is-active' : ''}" data-etab="ranking">Classement</button>` +
+          `<button type="button" class="segmented__btn${activeTab === 'ranking' ? ' is-active' : ''}" data-etab="ranking">${firstTabLabel}</button>` +
           `<button type="button" class="segmented__btn${activeTab === 'turns' ? ' is-active' : ''}" data-etab="turns">${turnsLabel}</button>` +
           `<button type="button" class="segmented__btn${activeTab === 'stats' ? ' is-active' : ''}" data-etab="stats">Stats</button>` +
         `</div>` +
