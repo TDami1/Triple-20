@@ -303,6 +303,334 @@ function buildModeSpecificStats(modeId, entries, recent, heatmap, totalDarts) {
         date: entry.finishedAt
       }))
     };
+  } else if (modeId === 'aroundTheClock') {
+    let totalHits = 0;
+    let finishedCount = 0;
+    let bestDarts = Infinity;
+    let bestTurnSteps = 0;
+
+    for (const { player } of entries) {
+      const m = player.modeStats || {};
+      totalHits += Number(m.hits) || 0;
+      if (m.finished) {
+        finishedCount += 1;
+        if (m.dartsToFinish && m.dartsToFinish < bestDarts) {
+          bestDarts = m.dartsToFinish;
+        }
+      }
+      bestTurnSteps = Math.max(bestTurnSteps, Number(m.bestTurnSteps) || 0);
+    }
+
+    const accuracy = totalDarts > 0 ? Math.round((totalHits / totalDarts) * 100) : 0;
+    specific.push(
+      { label: 'Précision', value: `${accuracy}%` },
+      { label: 'Terminés', value: `${finishedCount}/${entries.length}` },
+      { label: 'Meilleur chrono', value: bestDarts < Infinity ? `${bestDarts} fl.` : '—' },
+      { label: 'Meilleur tour', value: bestTurnSteps > 0 ? `+${bestTurnSteps}` : '0' }
+    );
+
+    trend = {
+      label: 'Évolution de la précision (%)',
+      points: recent.map(({ entry, player }) => ({
+        value: Number(player.modeStats?.accuracy) || 0,
+        date: entry.finishedAt
+      }))
+    };
+  } else if (modeId === 'bobs27') {
+    let bestScore = -Infinity;
+    let sumScores = 0;
+    let totalHits = 0;
+    let finishedCount = 0;
+
+    for (const { player } of entries) {
+      const m = player.modeStats || {};
+      const sc = Number(m.score ?? 27);
+      bestScore = Math.max(bestScore, sc);
+      sumScores += sc;
+      totalHits += Number(m.hits) || 0;
+      if (m.finished) finishedCount += 1;
+    }
+
+    const avgScore = Math.round(sumScores / entries.length);
+    const accuracy = totalDarts > 0 ? Math.round((totalHits / totalDarts) * 100) : 0;
+    specific.push(
+      { label: 'Meilleur score', value: bestScore > -Infinity ? String(bestScore) : '—' },
+      { label: 'Score moyen', value: String(avgScore) },
+      { label: 'Précision doubles', value: `${accuracy}%` },
+      { label: 'Terminées', value: `${finishedCount}/${entries.length}` }
+    );
+
+    trend = {
+      label: 'Évolution du score final',
+      points: recent.map(({ entry, player }) => ({
+        value: Number(player.modeStats?.score ?? 27),
+        date: entry.finishedAt
+      }))
+    };
+  } else if (modeId === 'hundredDarts') {
+    let bestScore = 0;
+    let totalHits = 0;
+    let bestTurn = 0;
+
+    for (const { player } of entries) {
+      const m = player.modeStats || {};
+      bestScore = Math.max(bestScore, Number(m.score) || 0);
+      totalHits += Number(m.hits) || 0;
+      bestTurn = Math.max(bestTurn, Number(m.bestTurn) || 0);
+    }
+
+    const accuracy = totalDarts > 0 ? Math.round((totalHits / totalDarts) * 100) : 0;
+    specific.push(
+      { label: 'Meilleur score', value: String(bestScore) },
+      { label: 'Total touches', value: String(totalHits) },
+      { label: 'Réussite', value: `${accuracy}%` },
+      { label: 'Meilleure volée', value: String(bestTurn) }
+    );
+
+    trend = {
+      label: 'Évolution de la réussite (%)',
+      points: recent.map(({ entry, player }) => ({
+        value: Number(player.modeStats?.accuracy) || 0,
+        date: entry.finishedAt
+      }))
+    };
+  } else if (modeId === 'shanghai') {
+    let bestScore = 0;
+    let totalHits = 0;
+    let bestTurn = 0;
+    let shanghais = 0;
+
+    for (const { player } of entries) {
+      const m = player.modeStats || {};
+      bestScore = Math.max(bestScore, Number(m.score) || 0);
+      totalHits += Number(m.hits) || 0;
+      bestTurn = Math.max(bestTurn, Number(m.bestTurn) || 0);
+      shanghais += Number(m.shanghais) || 0;
+    }
+
+    const accuracy = totalDarts > 0 ? Math.round((totalHits / totalDarts) * 100) : 0;
+    specific.push(
+      { label: 'Meilleur score', value: String(bestScore) },
+      { label: 'Meilleure volée', value: String(bestTurn) },
+      { label: 'Précision', value: `${accuracy}%` },
+      { label: 'Shanghais', value: String(shanghais) }
+    );
+
+    trend = {
+      label: 'Évolution du score final',
+      points: recent.map(({ entry, player }) => ({
+        value: Number(player.modeStats?.score) || 0,
+        date: entry.finishedAt
+      }))
+    };
+  } else if (modeId === 'gotcha') {
+    let weightedAvg3Sum = 0;
+    let bestTurn = 0;
+    let gotchasDealt = 0;
+    let gotchasTaken = 0;
+
+    for (const { player } of entries) {
+      const m = player.modeStats || {};
+      const darts = Number(player.dartsThrown) || 0;
+      weightedAvg3Sum += (Number(m.avg3) || 0) * darts;
+      bestTurn = Math.max(bestTurn, Number(m.bestTurn) || 0);
+      gotchasDealt += Number(m.gotchasDealt) || 0;
+      gotchasTaken += Number(m.gotchasTaken) || 0;
+    }
+
+    const avg3 = totalDarts > 0 ? weightedAvg3Sum / totalDarts : 0;
+    specific.push(
+      { label: 'Moy. 3 flèches', value: avg3.toFixed(1) },
+      { label: 'Meilleure volée', value: String(bestTurn) },
+      { label: 'Gotcha ! infligés', value: String(gotchasDealt) },
+      { label: 'Gotcha ! subis', value: String(gotchasTaken) }
+    );
+
+    trend = {
+      label: 'Évolution de la moyenne (3 flèches)',
+      points: recent.map(({ entry, player }) => ({
+        value: Number((player.modeStats?.avg3 ?? 0).toFixed(1)),
+        date: entry.finishedAt
+      }))
+    };
+  } else if (modeId === 'halveIt') {
+    let bestScore = 0;
+    let sumScores = 0;
+    let contractsCleared = 0;
+    let halves = 0;
+
+    for (const { player } of entries) {
+      const m = player.modeStats || {};
+      const sc = Number(m.score) || 0;
+      bestScore = Math.max(bestScore, sc);
+      sumScores += sc;
+      contractsCleared += Number(m.contractsCleared) || 0;
+      halves += Number(m.halves) || 0;
+    }
+
+    const avgScore = Math.round(sumScores / entries.length);
+    specific.push(
+      { label: 'Meilleur score', value: String(bestScore) },
+      { label: 'Score moyen', value: String(avgScore) },
+      { label: 'Contrats réussis', value: String(contractsCleared) },
+      { label: 'Divisions (÷2)', value: String(halves) }
+    );
+
+    trend = {
+      label: 'Évolution du score final',
+      points: recent.map(({ entry, player }) => ({
+        value: Number(player.modeStats?.score) || 0,
+        date: entry.finishedAt
+      }))
+    };
+  } else if (modeId === 'killer') {
+    let kills = 0;
+    let damageDealt = 0;
+    let selfDamage = 0;
+    let killerCount = 0;
+
+    for (const { player } of entries) {
+      const m = player.modeStats || {};
+      kills += Number(m.kills) || 0;
+      damageDealt += Number(m.damageDealt) || 0;
+      selfDamage += Number(m.selfDamage) || 0;
+      if (m.isKiller) killerCount += 1;
+    }
+
+    specific.push(
+      { label: 'Éliminations', value: String(kills) },
+      { label: 'Vies retirées', value: String(damageDealt) },
+      { label: 'Killer atteint', value: `${killerCount}/${entries.length}` },
+      { label: 'Auto-dégâts', value: String(selfDamage) }
+    );
+
+    trend = {
+      label: 'Évolution des vies retirées',
+      points: recent.map(({ entry, player }) => ({
+        value: Number(player.modeStats?.damageDealt) || 0,
+        date: entry.finishedAt
+      }))
+    };
+  } else if (modeId === 'domination') {
+    let bestTerritories = 0;
+    let captures = 0;
+    let steals = 0;
+    let upgrades = 0;
+
+    for (const { player } of entries) {
+      const m = player.modeStats || {};
+      bestTerritories = Math.max(bestTerritories, Number(m.territories) || 0);
+      captures += Number(m.captures) || 0;
+      steals += Number(m.steals) || 0;
+      upgrades += Number(m.upgrades) || 0;
+    }
+
+    specific.push(
+      { label: 'Record secteurs', value: `${bestTerritories}/21` },
+      { label: 'Total captures', value: String(captures) },
+      { label: 'Total vols', value: String(steals) },
+      { label: 'Renforts', value: String(upgrades) }
+    );
+
+    trend = {
+      label: 'Évolution des secteurs contrôlés',
+      points: recent.map(({ entry, player }) => ({
+        value: Number(player.modeStats?.territories) || 0,
+        date: entry.finishedAt
+      }))
+    };
+  } else if (modeId === 'sniper') {
+    let totalHits = 0;
+    let bestStreak = 0;
+    let bestGame = 0;
+
+    for (const { player } of entries) {
+      const m = player.modeStats || {};
+      const h = Number(m.hits) || 0;
+      totalHits += h;
+      bestGame = Math.max(bestGame, h);
+      bestStreak = Math.max(bestStreak, Number(m.bestStreak) || 0);
+    }
+
+    const accuracy = totalDarts > 0 ? Math.round((totalHits / totalDarts) * 100) : 0;
+    specific.push(
+      { label: 'Cibles touchées', value: String(totalHits) },
+      { label: 'Précision', value: `${accuracy}%` },
+      { label: 'Meilleur combo', value: bestStreak > 0 ? `×${bestStreak}` : '—' },
+      { label: 'Record / partie', value: String(bestGame) }
+    );
+
+    trend = {
+      label: 'Évolution de la précision (%)',
+      points: recent.map(({ entry, player }) => ({
+        value: Number(player.modeStats?.accuracy) || 0,
+        date: entry.finishedAt
+      }))
+    };
+  } else if (modeId === 'minefield') {
+    let bestScore = 0;
+    let sumScores = 0;
+    let minesHit = 0;
+    let pointsLost = 0;
+
+    for (const { player } of entries) {
+      const m = player.modeStats || {};
+      const sc = Number(m.score) || 0;
+      bestScore = Math.max(bestScore, sc);
+      sumScores += sc;
+      minesHit += Number(m.minesHit) || 0;
+      pointsLost += Number(m.pointsLost) || 0;
+    }
+
+    const avgScore = Math.round(sumScores / entries.length);
+    specific.push(
+      { label: 'Meilleur score', value: String(bestScore) },
+      { label: 'Score moyen', value: String(avgScore) },
+      { label: 'Mines touchées', value: String(minesHit) },
+      { label: 'Points perdus', value: pointsLost > 0 ? `-${pointsLost}` : '0' }
+    );
+
+    trend = {
+      label: 'Évolution du score final',
+      points: recent.map(({ entry, player }) => ({
+        value: Number(player.modeStats?.score) || 0,
+        date: entry.finishedAt
+      }))
+    };
+  } else if (modeId === 'challenge') {
+    let totalCleared = 0;
+    let totalTurns = 0;
+    let bestStreak = 0;
+    let rawPoints = 0;
+
+    for (const { player } of entries) {
+      const m = player.modeStats || {};
+      totalCleared += Number(m.cleared) || 0;
+      totalTurns += Number(m.turns) || 0;
+      bestStreak = Math.max(bestStreak, Number(m.bestStreak) || 0);
+      rawPoints += Number(m.rawPoints) || 0;
+    }
+
+    const rate = totalTurns > 0 ? Math.round((totalCleared / totalTurns) * 100) : 0;
+    specific.push(
+      { label: 'Défis réussis', value: `${totalCleared}/${totalTurns}` },
+      { label: 'Taux de réussite', value: `${rate}%` },
+      { label: 'Meilleure série', value: bestStreak > 0 ? `×${bestStreak}` : '—' },
+      { label: 'Cumul points', value: String(rawPoints) }
+    );
+
+    trend = {
+      label: 'Évolution des défis réussis (%)',
+      points: recent.map(({ entry, player }) => {
+        const m = player.modeStats || {};
+        const turns = Number(m.turns) || 0;
+        const cleared = Number(m.cleared) || 0;
+        return {
+          value: turns > 0 ? Math.round((cleared / turns) * 100) : 0,
+          date: entry.finishedAt
+        };
+      })
+    };
   } else if (modeId === 'freePlay') {
     let totalPoints = 0;
     let bestTurn = 0;
@@ -320,7 +648,7 @@ function buildModeSpecificStats(modeId, entries, recent, heatmap, totalDarts) {
       { label: 'Meilleure volée', value: String(bestTurn) }
     );
   } else {
-    // Fallback générique pour les futurs modes (Vagues 2 & 3)
+    // Fallback générique pour d'éventuels modes ajoutés plus tard
     let bestMetric = -Infinity;
     let bestLabel = 'Meilleur score';
     const pts = [];
