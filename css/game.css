@@ -898,3 +898,35 @@
     animation: none;
   }
 }
+/* ==========================================================================
+   PATCH v2.0.1 — Bandeau volée, animations & bouton Valider sans débordement
+   ========================================================================== */
+
+.volley-banner {
+  max-width: calc(100% - 20px);
+  white-space: normal;
+  text-align: center;
+  line-height: 1.25;
+  border-radius: var(--radius-lg);
+}
+
+.fx-pop {
+  max-width: calc(100% - 24px);
+  white-space: normal;
+  text-align: center;
+  line-height: 1.15;
+}
+
+.btn-next {
+  min-width: 0;
+  padding: 0 12px;
+  font-size: clamp(0.84rem, 3.5vw, 0.94rem);
+}
+
+.dart-slot {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 0 4px;
+}
