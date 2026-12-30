@@ -37,6 +37,7 @@ import {
   renderHeatmapModeToggleHTML,
   renderHeatmapBlockHTML,
   renderPrecisionHeatmapBlockHTML,
+  renderRelativeReticleBlockHTML,
   renderGradeBadgeHTML,
   renderGradeCardHTML,
   showToast
@@ -1048,6 +1049,7 @@ export function renderProfilesScreen(container, {
   heatmapScope = 'all',
   heatmapMode = 'zones',
   precisionFocus = 'auto',
+  targetFilter = null,
   precisionEnabled = true,
   onChangeState,
   onAddProfile,
@@ -1106,9 +1108,26 @@ export function renderProfilesScreen(container, {
     const orderedModes = [...availableModes].sort((a, b) => (playedSet.has(a.id) ? 0 : 1) - (playedSet.has(b.id) ? 0 : 1));
     const activeMode = orderedModes.find((m) => m.id === selectedModeId) || orderedModes[0];
     const stats = activeMode
-      ? computeProfileModeStats(history, activeProfile.id, activeMode.id, heatmapScope, precisionFocus)
+      ? computeProfileModeStats(history, activeProfile.id, activeMode.id, heatmapScope, precisionFocus, targetFilter)
       : null;
     const isTraining = isTrainingMode(activeMode?.id);
+
+    let targetFilterHTML = '';
+    if (stats && Array.isArray(stats.availableModeTargets) && stats.availableModeTargets.length > 1) {
+      const allActive = stats.activeTargetFilter === null;
+      const totalCount = stats.totalModeMatches || stats.matchesPlayed;
+      targetFilterHTML =
+        `<div class="mode-target-bar">` +
+          `<span class="text-xs fw-bold text-muted">Cible travaillée</span>` +
+          `<div class="mode-target-bar__chips" role="group" aria-label="Filtrer par cible">` +
+            stats.availableModeTargets.map((t) => {
+              const isSel = stats.activeTargetFilter === t.value;
+              return `<button type="button" class="precision-chip tabular${isSel ? ' is-active' : ''}" data-mode-target="${escapeHTML(t.value)}">${escapeHTML(t.label)} (${t.count})</button>`;
+            }).join('') +
+            `<button type="button" class="precision-chip tabular${allActive ? ' is-active' : ''}" data-mode-target="ALL">Toutes (${totalCount})</button>` +
+          `</div>` +
+        `</div>`;
+    }
 
     let overviewHTML = '';
     if (stats) {
@@ -1160,25 +1179,49 @@ export function renderProfilesScreen(container, {
     let heatmapSectionHTML = '';
     if (stats) {
       const hitPoints = Array.isArray(stats.hitPoints) ? stats.hitPoints : [];
-      const canTogglePrecision = Boolean(precisionEnabled || hitPoints.length > 0);
-      const effectiveHeatmapMode = canTogglePrecision && heatmapMode === 'precision' ? 'precision' : 'zones';
-      const heatmapBody = effectiveHeatmapMode === 'precision'
-        ? renderPrecisionHeatmapBlockHTML(hitPoints, stats.precision, {
-            totalDarts: stats.heatmap.total,
-            precisionEnabled,
-            showFocusChips: true,
-            showDiagnostic: true,
-            showOverlay: true,
-            focusAttr: 'data-prec-focus',
-            focus: precisionFocus
-          })
-        : renderHeatmapBlockHTML(stats.heatmap.counts);
+      const relPoints = Array.isArray(stats.relPoints) ? stats.relPoints : [];
+      const allowRelative = Boolean(stats.precisionConfig?.allowRelative);
+      const canTogglePrecision = Boolean(precisionEnabled || hitPoints.length > 0 || relPoints.length > 0);
+      const canShowRelative = Boolean(canTogglePrecision && (allowRelative || relPoints.length > 0));
+      const effectiveHeatmapMode = !canTogglePrecision
+        ? 'zones'
+        : heatmapMode === 'relative' && canShowRelative
+          ? 'relative'
+          : heatmapMode === 'precision'
+            ? 'precision'
+            : 'zones';
+
+      let heatmapBody = '';
+      if (effectiveHeatmapMode === 'relative') {
+        heatmapBody = renderRelativeReticleBlockHTML(relPoints, stats.relativePrecision, {
+          totalDarts: stats.heatmap.total,
+          precisionEnabled,
+          showDiagnostic: true,
+          showOverlay: true
+        });
+      } else if (effectiveHeatmapMode === 'precision') {
+        heatmapBody = renderPrecisionHeatmapBlockHTML(hitPoints, stats.precision, {
+          modeId: activeMode.id,
+          totalDarts: stats.heatmap.total,
+          precisionEnabled,
+          showFocusChips: true,
+          showDiagnostic: true,
+          showOverlay: true,
+          focusAttr: 'data-prec-focus',
+          focus: precisionFocus,
+          mixedTargetHint: 'Sélectionne une cible ci-dessus pour afficher le barycentre et le diagnostic.'
+        });
+      } else {
+        heatmapBody = renderHeatmapBlockHTML(stats.heatmap.counts);
+      }
 
       heatmapSectionHTML =
         `<div class="stack-xs">` +
           `<div class="heatmap-head">` +
             `<div class="text-xs fw-bold text-muted">Carte de chaleur</div>` +
-            (canTogglePrecision ? renderHeatmapModeToggleHTML(effectiveHeatmapMode, 'data-hm-mode') : '') +
+            (canTogglePrecision
+              ? renderHeatmapModeToggleHTML(effectiveHeatmapMode, { attrName: 'data-hm-mode', showRelative: canShowRelative })
+              : '') +
           `</div>` +
           heatmapBody +
         `</div>`;
@@ -1187,6 +1230,7 @@ export function renderProfilesScreen(container, {
     const statsPanelHTML = !stats
       ? `<div class="card empty-state text-sm">Aucune ${isTraining ? 'session' : 'partie'} enregistrée en <strong>${escapeHTML(activeMode?.name || '')}</strong> pour ${escapeHTML(activeProfile.name)}.</div>`
       : `<div class="stack-md">` +
+          targetFilterHTML +
           overviewHTML +
           gradeCardHTML +
           (stats.specific.length > 0
@@ -1286,16 +1330,27 @@ export function renderProfilesScreen(container, {
     if (ptab) { onChangeState?.({ activeTab: ptab.dataset.ptab }); return; }
 
     const selProf = e.target.closest('[data-sel-prof]');
-    if (selProf) { onChangeState?.({ selectedProfileId: selProf.dataset.selProf, selectedModeId: null, precisionFocus: 'auto' }); return; }
+    if (selProf) { onChangeState?.({ selectedProfileId: selProf.dataset.selProf, selectedModeId: null, precisionFocus: 'auto', targetFilter: null }); return; }
 
     const selMode = e.target.closest('[data-sel-mode]');
-    if (selMode) { onChangeState?.({ selectedModeId: selMode.dataset.selMode, precisionFocus: 'auto' }); return; }
+    if (selMode) { onChangeState?.({ selectedModeId: selMode.dataset.selMode, precisionFocus: 'auto', targetFilter: null }); return; }
+
+    const mtBtn = e.target.closest('[data-mode-target]');
+    if (mtBtn) {
+      const raw = mtBtn.dataset.modeTarget;
+      onChangeState?.({ targetFilter: raw === 'ALL' ? 'ALL' : Number(raw), precisionFocus: 'auto' });
+      return;
+    }
 
     const hmScope = e.target.closest('[data-hm-scope]');
     if (hmScope) { onChangeState?.({ heatmapScope: hmScope.dataset.hmScope, precisionFocus: 'auto' }); return; }
 
     const hmMode = e.target.closest('[data-hm-mode]');
-    if (hmMode) { onChangeState?.({ heatmapMode: hmMode.dataset.hmMode === 'precision' ? 'precision' : 'zones' }); return; }
+    if (hmMode) {
+      const next = hmMode.dataset.hmMode;
+      onChangeState?.({ heatmapMode: next === 'precision' || next === 'relative' ? next : 'zones' });
+      return;
+    }
 
     const pfBtn = e.target.closest('[data-prec-focus]');
     if (pfBtn) { onChangeState?.({ precisionFocus: pfBtn.dataset.precFocus || 'auto' }); return; }
