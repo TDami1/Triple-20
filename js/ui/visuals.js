@@ -1,5 +1,5 @@
 /* ==========================================================================
-   TRIPLE 20 — Icônes, Mini-visuels des modes, Schémas & Courbes SVG
+   TRIPLE 20 — Icônes, Logo animé, Mini-visuels des modes, Schémas & Courbes
    ========================================================================== */
 
 export function escapeHTML(value) {
@@ -29,6 +29,7 @@ const ICON_PATHS = {
   check: '<polyline points="20 6 9 17 4 12"/>',
   chevronDown: '<polyline points="6 9 12 15 18 9"/>',
   chevronUp: '<polyline points="18 15 12 9 6 15"/>',
+  chevronRight: '<polyline points="9 18 15 12 9 6"/>',
   trash: '<polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/>',
   edit: '<path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/>',
   shuffle: '<polyline points="16 3 21 3 21 8"/><line x1="4" y1="20" x2="21" y2="3"/><polyline points="21 16 21 21 16 21"/><line x1="15" y1="15" x2="21" y2="21"/><line x1="4" y1="4" x2="9" y2="9"/>',
@@ -45,12 +46,130 @@ const ICON_PATHS = {
   home: '<path d="M3 10.5L12 3l9 7.5V20a1 1 0 0 1-1 1h-5.5v-6.5h-5V21H4a1 1 0 0 1-1-1z"/>',
   plus: '<line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/>',
   history: '<circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 15"/>',
-  smartphone: '<rect x="6" y="2" width="12" height="20" rx="2"/><line x1="12" y1="18" x2="12.01" y2="18"/>'
+  smartphone: '<rect x="6" y="2" width="12" height="20" rx="2"/><line x1="12" y1="18" x2="12.01" y2="18"/>',
+  palette: '<circle cx="13.5" cy="6.5" r="0.8" fill="currentColor"/><circle cx="17.5" cy="10.5" r="0.8" fill="currentColor"/><circle cx="8.5" cy="7.5" r="0.8" fill="currentColor"/><circle cx="6.5" cy="12.5" r="0.8" fill="currentColor"/><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.93 0 1.65-.75 1.65-1.69 0-.44-.18-.84-.44-1.12-.29-.29-.44-.65-.44-1.13a1.64 1.64 0 0 1 1.67-1.67h2c3.05 0 5.56-2.5 5.56-5.55C21.97 6.01 17.46 2 12 2z"/>',
+  sun: '<circle cx="12" cy="12" r="4.5"/><line x1="12" y1="2" x2="12" y2="4"/><line x1="12" y1="20" x2="12" y2="22"/><line x1="4.93" y1="4.93" x2="6.34" y2="6.34"/><line x1="17.66" y1="17.66" x2="19.07" y2="19.07"/><line x1="2" y1="12" x2="4" y2="12"/><line x1="20" y1="12" x2="22" y2="12"/><line x1="4.93" y1="19.07" x2="6.34" y2="17.66"/><line x1="17.66" y1="6.34" x2="19.07" y2="4.93"/>',
+  database: '<ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"/><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"/>'
 };
 
 export function icon(name, size = 18) {
   const path = ICON_PATHS[name] || '';
   return `<svg viewBox="0 0 24 24" width="${size}" height="${size}" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${path}</svg>`;
+}
+
+/* ---------- Logo animé de l'écran d'accueil ---------- */
+export function getHeroLogoSVG() {
+  return `<svg viewBox="0 0 512 512" role="img" aria-label="Triple 20">
+    <defs>
+      <radialGradient id="heroBg" cx="50%" cy="62%" r="60%">
+        <stop offset="0%" stop-color="#1f2430"/>
+        <stop offset="55%" stop-color="#12151c"/>
+        <stop offset="100%" stop-color="#0b0d11"/>
+      </radialGradient>
+      <linearGradient id="heroRed" x1="0%" y1="0%" x2="0%" y2="100%">
+        <stop offset="0%" stop-color="#f43f5e"/>
+        <stop offset="100%" stop-color="#be123c"/>
+      </linearGradient>
+      <linearGradient id="heroGreen" x1="0%" y1="0%" x2="0%" y2="100%">
+        <stop offset="0%" stop-color="#16a34a"/>
+        <stop offset="100%" stop-color="#14532d"/>
+      </linearGradient>
+      <linearGradient id="heroBlack" x1="0%" y1="0%" x2="0%" y2="100%">
+        <stop offset="0%" stop-color="#1c1f26"/>
+        <stop offset="100%" stop-color="#0d0f14"/>
+      </linearGradient>
+      <linearGradient id="heroCream" x1="0%" y1="0%" x2="0%" y2="100%">
+        <stop offset="0%" stop-color="#cfc3ac"/>
+        <stop offset="100%" stop-color="#9e927c"/>
+      </linearGradient>
+      <radialGradient id="heroGlow" cx="50%" cy="50%" r="50%">
+        <stop offset="0%" stop-color="#ff6b81" stop-opacity="0.9"/>
+        <stop offset="50%" stop-color="#e11d48" stop-opacity="0.35"/>
+        <stop offset="100%" stop-color="#e11d48" stop-opacity="0"/>
+      </radialGradient>
+      <linearGradient id="heroBarrel" x1="0%" y1="0%" x2="100%" y2="0%">
+        <stop offset="0%" stop-color="#64748b"/>
+        <stop offset="35%" stop-color="#f1f5f9"/>
+        <stop offset="65%" stop-color="#cbd5e1"/>
+        <stop offset="100%" stop-color="#334155"/>
+      </linearGradient>
+      <linearGradient id="heroPoint" x1="0%" y1="0%" x2="100%" y2="0%">
+        <stop offset="0%" stop-color="#94a3b8"/>
+        <stop offset="50%" stop-color="#f8fafc"/>
+        <stop offset="100%" stop-color="#475569"/>
+      </linearGradient>
+      <linearGradient id="heroFlightL" x1="0%" y1="0%" x2="100%" y2="100%">
+        <stop offset="0%" stop-color="#f8fafc"/>
+        <stop offset="100%" stop-color="#cbd5e1"/>
+      </linearGradient>
+      <linearGradient id="heroFlightR" x1="0%" y1="0%" x2="100%" y2="100%">
+        <stop offset="0%" stop-color="#f43f5e"/>
+        <stop offset="100%" stop-color="#9f1239"/>
+      </linearGradient>
+      <radialGradient id="heroVig" cx="50%" cy="50%" r="55%">
+        <stop offset="68%" stop-color="#0b0d11" stop-opacity="0"/>
+        <stop offset="100%" stop-color="#07080b" stop-opacity="0.72"/>
+      </radialGradient>
+      <filter id="heroShadow" x="-30%" y="-30%" width="180%" height="180%">
+        <feDropShadow dx="10" dy="14" stdDeviation="8" flood-color="#000000" flood-opacity="0.6"/>
+      </filter>
+      <clipPath id="heroClip">
+        <circle cx="256" cy="650" r="468"/>
+      </clipPath>
+    </defs>
+
+    <rect width="512" height="512" fill="url(#heroBg)"/>
+    <circle cx="256" cy="650" r="590" fill="#101319" stroke="#232936" stroke-width="3"/>
+
+    <g clip-path="url(#heroClip)">
+      <path d="M -38.5 286.3 A 468 468 0 0 1 150.7 194 L 229 533.1 A 120 120 0 0 0 180.5 556.7 Z" fill="url(#heroCream)" opacity="0.36"/>
+      <path d="M -38.5 286.3 A 468 468 0 0 1 150.7 194 L 157 221.3 A 440 440 0 0 0 -20.9 308.1 Z" fill="url(#heroGreen)" opacity="0.72"/>
+      <path d="M 47.1 392 A 332 332 0 0 1 181.3 326.5 L 189.8 363.5 A 294 294 0 0 0 71 421.5 Z" fill="url(#heroGreen)" opacity="0.78"/>
+
+      <path d="M 361.3 194 A 468 468 0 0 1 550.5 286.3 L 331.5 556.7 A 120 120 0 0 0 283 533.1 Z" fill="url(#heroCream)" opacity="0.36"/>
+      <path d="M 361.3 194 A 468 468 0 0 1 550.5 286.3 L 532.9 308.1 A 440 440 0 0 0 355 221.3 Z" fill="url(#heroGreen)" opacity="0.72"/>
+      <path d="M 330.7 326.5 A 332 332 0 0 1 464.9 392 L 441 421.5 A 294 294 0 0 0 322.2 363.5 Z" fill="url(#heroGreen)" opacity="0.78"/>
+
+      <path d="M 150.7 194 A 468 468 0 0 1 361.3 194 L 283 533.1 A 120 120 0 0 0 229 533.1 Z" fill="url(#heroBlack)"/>
+      <path d="M 150.7 194 A 468 468 0 0 1 361.3 194 L 355 221.3 A 440 440 0 0 0 157 221.3 Z" fill="url(#heroRed)"/>
+      <path d="M 181.3 326.5 A 332 332 0 0 1 330.7 326.5 L 322.2 363.5 A 294 294 0 0 0 189.8 363.5 Z" fill="url(#heroRed)"/>
+
+      <g fill="none" stroke="#94a3b8" stroke-width="3.5" stroke-opacity="0.75">
+        <circle cx="256" cy="650" r="468"/>
+        <circle cx="256" cy="650" r="440"/>
+        <circle cx="256" cy="650" r="332"/>
+        <circle cx="256" cy="650" r="294"/>
+        <line x1="256" y1="650" x2="150.7" y2="194"/>
+        <line x1="256" y1="650" x2="361.3" y2="194"/>
+      </g>
+    </g>
+
+    <text x="256" y="152" text-anchor="middle" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="88" font-weight="800" letter-spacing="-2" fill="#f8fafc">20</text>
+    <rect width="512" height="512" fill="url(#heroVig)"/>
+
+    <circle class="hero-impact-glow" cx="256" cy="336" r="40" fill="url(#heroGlow)" opacity="0.85"/>
+    <circle class="hero-impact-ring" cx="256" cy="336" r="26" fill="none" stroke="#fda4af" stroke-width="5" opacity="0"/>
+    <circle cx="256" cy="336" r="5" fill="#4c0519"/>
+
+    <g transform="translate(256, 336) rotate(42)">
+      <g class="hero-dart" filter="url(#heroShadow)">
+        <polygon points="0,0 -2.8,-50 2.8,-50" fill="url(#heroPoint)"/>
+        <path d="M -2.8 -48 C -5.5 -52 -7.8 -60 -7.8 -68 L -7.8 -124 C -7.8 -129 -5.5 -133 -3.2 -135 L 3.2 -135 C 5.5 -133 7.8 -129 7.8 -124 L 7.8 -68 C 7.8 -60 5.5 -52 2.8 -48 Z" fill="url(#heroBarrel)"/>
+        <g stroke="#1e293b" stroke-width="2.4" stroke-linecap="round">
+          <line x1="-7.2" y1="-72" x2="7.2" y2="-72"/>
+          <line x1="-7.2" y1="-84" x2="7.2" y2="-84"/>
+          <line x1="-7.2" y1="-96" x2="7.2" y2="-96"/>
+          <line x1="-7.2" y1="-108" x2="7.2" y2="-108"/>
+          <line x1="-7.2" y1="-120" x2="7.2" y2="-120"/>
+        </g>
+        <rect x="-3.2" y="-186" width="6.4" height="52" rx="2" fill="#1e2430"/>
+        <rect x="-1.2" y="-186" width="1.6" height="52" fill="#475569" opacity="0.6"/>
+        <polygon points="0,-176 -28,-204 -24,-244 0,-252" fill="url(#heroFlightL)"/>
+        <polygon points="0,-176 28,-204 24,-244 0,-252" fill="url(#heroFlightR)"/>
+        <line x1="0" y1="-176" x2="0" y2="-252" stroke="#0f172a" stroke-width="2" stroke-opacity="0.45"/>
+      </g>
+    </g>
+  </svg>`;
 }
 
 /* ---------- Marques Cricket (/, X, ⊗) ---------- */
@@ -323,7 +442,7 @@ export function createTrendChartSVG(points) {
       coords.map((c) =>
         `<circle cx="${c.x}" cy="${c.y}" r="3.2" fill="var(--bg-surface)" stroke="var(--accent)" stroke-width="2"><title>${c.v}</title></circle>`
       ).join('') +
-      `<text x="${padL}" y="${H - 5}" font-size="9" fill="var(--text-muted)">#${1}</text>` +
+      `<text x="${padL}" y="${H - 5}" font-size="9" fill="var(--text-muted)">#1</text>` +
       `<text x="${W - padR}" y="${H - 5}" text-anchor="end" font-size="9" fill="var(--text-muted)">#${vals.length}</text>` +
     `</svg>`
   );
