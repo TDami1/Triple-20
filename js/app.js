@@ -52,6 +52,8 @@ import {
   buildMatchSummary
 } from './core/state.js';
 
+import { isTrainingMode } from './core/training.js';
+
 import { createDartboard } from './ui/dartboard.js';
 import { createKeypad } from './ui/keypad.js';
 import { escapeHTML, icon } from './ui/visuals.js';
@@ -76,6 +78,7 @@ import {
 import {
   renderHomeScreen,
   renderModesScreen,
+  renderTrainingScreen,
   renderSetupScreen,
   renderProfilesScreen,
   renderSettingsScreen
@@ -84,13 +87,16 @@ import {
 import {
   MODE_CATEGORIES,
   getAllModes,
+  getGameModes,
+  getTrainingModes,
   getModeById
 } from './modes/registry.js';
 
 // Version de repli (la source de vérité est APP_VERSION dans sw.js)
-const FALLBACK_VERSION = '2.2.0';
+const FALLBACK_VERSION = '2.3.0';
 const LOUPE_HINT_KEY = 'triple20_loupe_hint_seen_v1';
 
+const CHECKOUT_MODES = new Set(['x01', 'gotcha', 'game121', 'catch40', 'routine']);
 const T20_VARIANTS = ['ring', 'sparks', 'shine', 'pulse'];
 const SPARK_COLORS = ['#fef08a', '#fbbf24', '#f59e0b', '#ffffff', 'var(--accent)'];
 const CONFETTI_COLORS = ['#fde047', '#fbbf24', '#f59e0b', '#ffffff', 'var(--accent)', 'var(--info)', 'var(--success)'];
@@ -99,6 +105,8 @@ const CONFETTI_COLORS = ['#fde047', '#fbbf24', '#f59e0b', '#ffffff', 'var(--acce
 let settings = loadSettings();
 let currentScreen = 'home';
 let modesCategory = 'all';
+let trainingProfileId = null;
+let setupOrigin = 'modes';
 let setupDraft = null;
 let setupTokenCounter = 0;
 let settingsSection = null;
@@ -125,9 +133,28 @@ let historyGuardActive = false;
 let historyPopPending = false;
 let historyPopTimer = null;
 
-const SCREENS = ['home', 'modes', 'setup', 'game', 'profiles', 'settings'];
+const SCREENS = ['home', 'modes', 'training', 'setup', 'game', 'profiles', 'settings'];
+
+function ensureTrainingScreen() {
+  let el = document.getElementById('screen-training');
+  if (el) return el;
+  const modesEl = document.getElementById('screen-modes');
+  const appEl = document.getElementById('app');
+  if (!appEl) return null;
+  el = document.createElement(modesEl ? modesEl.tagName.toLowerCase() : 'section');
+  el.id = 'screen-training';
+  el.className = modesEl ? modesEl.className.replace(/\bis-active\b/g, '').trim() : 'screen';
+  el.hidden = true;
+  if (modesEl && modesEl.parentNode) {
+    modesEl.parentNode.insertBefore(el, modesEl.nextSibling);
+  } else {
+    appEl.appendChild(el);
+  }
+  return el;
+}
 
 function getScreenEl(name) {
+  if (name === 'training') return ensureTrainingScreen();
   return document.getElementById(`screen-${name}`);
 }
 
@@ -208,11 +235,16 @@ function handlePopState() {
   }
 
   if (currentScreen === 'setup') {
-    navigate('modes');
+    navigate(setupOrigin === 'training' ? 'training' : 'modes');
     return;
   }
 
-  if (currentScreen === 'modes' || currentScreen === 'profiles' || currentScreen === 'settings') {
+  if (
+    currentScreen === 'modes' ||
+    currentScreen === 'training' ||
+    currentScreen === 'profiles' ||
+    currentScreen === 'settings'
+  ) {
     navigate('home');
     return;
   }
@@ -344,6 +376,9 @@ function renderCurrentScreen() {
     case 'modes':
       renderModes();
       break;
+    case 'training':
+      renderTraining();
+      break;
     case 'setup':
       renderSetup();
       break;
@@ -359,6 +394,39 @@ function renderCurrentScreen() {
     default:
       break;
   }
+}
+
+/* ---------- Utilitaires profils ---------- */
+function profileToRosterPlayer(prof, teamIndex = 0) {
+  return {
+    id: prof.id,
+    profileId: prof.id,
+    isGuest: false,
+    name: prof.name,
+    emoji: prof.emoji,
+    color: prof.color,
+    teamIndex,
+    inputMode: prof.inputMode || 'board',
+    checkoutAssist: prof.checkoutAssist !== false
+  };
+}
+
+function getEffectiveTrainingProfile(profiles) {
+  if (!profiles.length) return null;
+  const found = profiles.find((p) => p.id === trainingProfileId);
+  if (found) return found;
+
+  const last = loadLastConfig();
+  const lastProf = (last?.players || []).find((p) => !p.isGuest && p.profileId);
+  if (lastProf) {
+    const match = profiles.find((p) => p.id === lastProf.profileId);
+    if (match) {
+      trainingProfileId = match.id;
+      return match;
+    }
+  }
+  trainingProfileId = profiles[0].id;
+  return profiles[0];
 }
 
 /* ---------- Écrans hors-jeu ---------- */
@@ -391,6 +459,7 @@ function renderHome() {
       navigate('game');
     },
     onNewGame: () => navigate('modes'),
+    onTraining: () => navigate('training'),
     onReplayLast: () => {
       const last = loadLastConfig();
       const mode = last ? getModeById(last.modeId) : null;
@@ -399,10 +468,11 @@ function renderHome() {
         return;
       }
       const hydrated = hydratePlayersFromProfiles(last.players);
+      const isSoloTrain = isTrainingMode(mode.id);
       launchMatch(mode, {
-        players: hydrated,
+        players: isSoloTrain ? hydrated.slice(0, 1) : hydrated,
         options: last.options || {},
-        isTeams: Boolean(last.isTeams && mode.supportsTeams),
+        isTeams: Boolean(!isSoloTrain && last.isTeams && mode.supportsTeams),
         teamCount: last.teamCount || 2,
         recordStats: last.recordStats !== false
       });
@@ -413,8 +483,12 @@ function renderHome() {
 }
 
 function renderModes() {
+  if (!MODE_CATEGORIES.some((c) => c.id === modesCategory)) {
+    modesCategory = 'all';
+  }
+
   renderModesScreen(getScreenEl('modes'), {
-    modes: getAllModes(),
+    modes: getGameModes(),
     categories: MODE_CATEGORIES,
     favorites: loadFavorites(),
     activeCategory: modesCategory,
@@ -430,42 +504,87 @@ function renderModes() {
     onSelectMode: (modeId) => {
       const mode = getModeById(modeId);
       if (!mode || !mode.available) return;
-      initSetupDraft(mode);
+      setupOrigin = 'modes';
+      initSetupDraft(mode, { solo: false });
       navigate('setup');
     },
     onBack: () => navigate('home')
   });
 }
 
-function initSetupDraft(mode) {
+function renderTraining() {
+  const profiles = loadProfiles();
+  const activeProfile = getEffectiveTrainingProfile(profiles);
+
+  renderTrainingScreen(getScreenEl('training'), {
+    modes: getTrainingModes(),
+    profiles,
+    history: loadHistory(),
+    selectedProfileId: activeProfile?.id || null,
+    onSelectProfile: (profileId) => {
+      trainingProfileId = profileId;
+      renderTraining();
+    },
+    onAddProfile: () => {
+      openProfileModal({
+        defaultColor: PLAYER_COLORS[profiles.length % PLAYER_COLORS.length],
+        onSave: (data) => {
+          const created = createProfile(data);
+          trainingProfileId = created.id;
+          showToast(`Profil ${created.name} créé.`, 'success');
+          renderTraining();
+        }
+      });
+    },
+    onOpenRules: (modeId) => openRulesModal(getModeById(modeId)),
+    onSelectMode: (modeId) => {
+      const mode = getModeById(modeId);
+      if (!mode || !mode.available) return;
+      setupOrigin = 'training';
+      initSetupDraft(mode, { solo: true });
+      navigate('setup');
+    },
+    onBack: () => navigate('home')
+  });
+}
+
+function initSetupDraft(mode, { solo = false } = {}) {
   const last = loadLastConfig();
   const profiles = loadProfiles();
+  const isSoloTraining = Boolean(solo || isTrainingMode(mode.id));
   let players = [];
 
-  if (last && Array.isArray(last.players) && last.players.length > 0) {
+  if (isSoloTraining) {
+    const activeProfile = getEffectiveTrainingProfile(profiles);
+    if (activeProfile) {
+      players = [profileToRosterPlayer(activeProfile, 0)];
+    } else {
+      players = [{
+        id: 'guest_solo',
+        profileId: null,
+        isGuest: true,
+        name: 'Solo',
+        emoji: '🎯',
+        color: PLAYER_COLORS[0],
+        teamIndex: 0,
+        inputMode: 'board',
+        checkoutAssist: true
+      }];
+    }
+  } else if (last && Array.isArray(last.players) && last.players.length > 0) {
     players = hydratePlayersFromProfiles(last.players).slice(0, mode.maxPlayers || 8);
   } else if (profiles.length > 0) {
-    const p = profiles[0];
-    players = [{
-      id: p.id,
-      profileId: p.id,
-      isGuest: false,
-      name: p.name,
-      emoji: p.emoji,
-      color: p.color,
-      teamIndex: 0,
-      inputMode: p.inputMode || 'board',
-      checkoutAssist: p.checkoutAssist !== false
-    }];
+    players = [profileToRosterPlayer(profiles[0], 0)];
   }
 
   const savedOptions = last && last.modeId === mode.id ? (last.options || {}) : {};
   setupDraft = {
     _token: ++setupTokenCounter,
     modeId: mode.id,
+    isSoloTraining,
     options: { ...(mode.defaultOptions || {}), ...savedOptions },
     players,
-    isTeams: Boolean(mode.supportsTeams && last?.isTeams && players.length >= 2),
+    isTeams: Boolean(!isSoloTraining && mode.supportsTeams && last?.isTeams && players.length >= 2),
     teamCount: Math.min(4, Math.max(2, Number(last?.teamCount) || 2)),
     recordStats: true
   };
@@ -474,7 +593,7 @@ function initSetupDraft(mode) {
 function renderSetup() {
   const mode = setupDraft ? getModeById(setupDraft.modeId) : null;
   if (!mode || !mode.available) {
-    navigate('modes');
+    navigate(setupOrigin === 'training' ? 'training' : 'modes');
     return;
   }
 
@@ -484,6 +603,12 @@ function renderSetup() {
     profiles: loadProfiles(),
     onUpdateDraft: (nextDraft) => {
       setupDraft = nextDraft;
+      if (setupDraft.isSoloTraining) {
+        const soloPl = setupDraft.players?.[0];
+        if (soloPl && !soloPl.isGuest && soloPl.profileId) {
+          trainingProfileId = soloPl.profileId;
+        }
+      }
       renderSetup();
     },
     onOpenRules: (modeId) => openRulesModal(getModeById(modeId)),
@@ -494,19 +619,14 @@ function renderSetup() {
         defaultColor: PLAYER_COLORS[profiles.length % PLAYER_COLORS.length],
         onSave: (data) => {
           const created = createProfile(data);
-          const max = mode.maxPlayers || 8;
-          if (setupDraft.players.length < max) {
-            setupDraft.players.push({
-              id: created.id,
-              profileId: created.id,
-              isGuest: false,
-              name: created.name,
-              emoji: created.emoji,
-              color: created.color,
-              teamIndex: setupDraft.players.length % (setupDraft.teamCount || 2),
-              inputMode: created.inputMode,
-              checkoutAssist: created.checkoutAssist
-            });
+          if (setupDraft.isSoloTraining) {
+            setupDraft.players = [profileToRosterPlayer(created, 0)];
+            trainingProfileId = created.id;
+          } else {
+            const max = mode.maxPlayers || 8;
+            if (setupDraft.players.length < max) {
+              setupDraft.players.push(profileToRosterPlayer(created, setupDraft.players.length % (setupDraft.teamCount || 2)));
+            }
           }
           showToast(`Profil ${created.name} créé.`, 'success');
           renderSetup();
@@ -515,14 +635,14 @@ function renderSetup() {
     },
     onStart: () => {
       launchMatch(mode, {
-        players: setupDraft.players,
+        players: setupDraft.isSoloTraining ? setupDraft.players.slice(0, 1) : setupDraft.players,
         options: setupDraft.options,
-        isTeams: setupDraft.isTeams,
+        isTeams: setupDraft.isSoloTraining ? false : setupDraft.isTeams,
         teamCount: setupDraft.teamCount,
         recordStats: setupDraft.recordStats
       });
     },
-    onBack: () => navigate('modes')
+    onBack: () => navigate(setupOrigin === 'training' ? 'training' : 'modes')
   });
 }
 
@@ -634,6 +754,9 @@ function renderProfiles() {
           if (profilesUI.selectedProfileId === profileId) {
             profilesUI.selectedProfileId = null;
           }
+          if (trainingProfileId === profileId) {
+            trainingProfileId = null;
+          }
           showToast('Profil supprimé.', 'info');
           renderProfiles();
         }
@@ -645,7 +768,7 @@ function renderProfiles() {
       openMatchStatsModal({
         summary: entry,
         mode: getModeById(entry.modeId),
-        title: 'Détails de la partie',
+        title: isTrainingMode(entry.modeId) ? 'Détails de la séance' : 'Détails de la partie',
         isLive: false
       });
     },
@@ -715,6 +838,7 @@ function renderSettings() {
           }
           clearMatch();
           applySettings(loadSettings());
+          trainingProfileId = null;
           profilesUI = { activeTab: 'profiles', selectedProfileId: null, selectedModeId: null, heatmapScope: 'all' };
           showToast('Données importées avec succès !', 'success');
           renderSettings();
@@ -734,6 +858,7 @@ function renderSettings() {
           applySettings(loadSettings());
           setupDraft = null;
           settingsSection = null;
+          trainingProfileId = null;
           profilesUI = { activeTab: 'profiles', selectedProfileId: null, selectedModeId: null, heatmapScope: 'all' };
           showToast('Application réinitialisée.', 'info');
           navigate('home');
@@ -750,18 +875,7 @@ function hydratePlayersFromProfiles(players) {
   const byId = new Map(profiles.map((p) => [p.id, p]));
   return (players || []).map((p, idx) => {
     if (!p.isGuest && p.profileId && byId.has(p.profileId)) {
-      const prof = byId.get(p.profileId);
-      return {
-        id: prof.id,
-        profileId: prof.id,
-        isGuest: false,
-        name: prof.name,
-        emoji: prof.emoji,
-        color: prof.color,
-        teamIndex: typeof p.teamIndex === 'number' ? p.teamIndex : idx,
-        inputMode: prof.inputMode || 'board',
-        checkoutAssist: prof.checkoutAssist !== false
-      };
+      return profileToRosterPlayer(byId.get(p.profileId), typeof p.teamIndex === 'number' ? p.teamIndex : idx);
     }
     return {
       id: p.id || `guest_${idx}`,
@@ -1419,7 +1533,7 @@ function handleFinishEarly() {
       confirmLabel: 'Quitter',
       onConfirm: () => {
         clearMatch();
-        navigate('home');
+        navigate(isTrainingMode(mode.id) ? 'training' : 'home');
       }
     });
     return;
@@ -1555,7 +1669,7 @@ function openInGameMenu() {
       openQuickSettingsModal({
         settings,
         activePlayer,
-        showCheckoutOption: mode.id === 'x01' || mode.id === 'gotcha',
+        showCheckoutOption: CHECKOUT_MODES.has(mode.id),
         onChangeSettings: (patch) => handleChangeSettings(patch),
         onToggleCheckoutAssist: (enabled) => {
           if (!activePlayer) return;
@@ -1752,6 +1866,7 @@ function registerServiceWorker() {
 
 function init() {
   applySettings(settings);
+  ensureTrainingScreen();
 
   try {
     window.history.replaceState({ t20: 'base' }, '');
