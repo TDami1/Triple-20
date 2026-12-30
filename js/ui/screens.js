@@ -34,7 +34,9 @@ import {
 } from './visuals.js';
 import {
   renderDistributionHTML,
+  renderHeatmapModeToggleHTML,
   renderHeatmapBlockHTML,
+  renderPrecisionHeatmapBlockHTML,
   renderGradeBadgeHTML,
   renderGradeCardHTML,
   showToast
@@ -1044,6 +1046,9 @@ export function renderProfilesScreen(container, {
   selectedProfileId = null,
   selectedModeId = null,
   heatmapScope = 'all',
+  heatmapMode = 'zones',
+  precisionFocus = 'auto',
+  precisionEnabled = true,
   onChangeState,
   onAddProfile,
   onEditProfile,
@@ -1100,7 +1105,9 @@ export function renderProfilesScreen(container, {
     const playedSet = new Set(summary.modesPlayed);
     const orderedModes = [...availableModes].sort((a, b) => (playedSet.has(a.id) ? 0 : 1) - (playedSet.has(b.id) ? 0 : 1));
     const activeMode = orderedModes.find((m) => m.id === selectedModeId) || orderedModes[0];
-    const stats = activeMode ? computeProfileModeStats(history, activeProfile.id, activeMode.id, heatmapScope) : null;
+    const stats = activeMode
+      ? computeProfileModeStats(history, activeProfile.id, activeMode.id, heatmapScope, precisionFocus)
+      : null;
     const isTraining = isTrainingMode(activeMode?.id);
 
     let overviewHTML = '';
@@ -1150,6 +1157,33 @@ export function renderProfilesScreen(container, {
         })
       : '';
 
+    let heatmapSectionHTML = '';
+    if (stats) {
+      const hitPoints = Array.isArray(stats.hitPoints) ? stats.hitPoints : [];
+      const canTogglePrecision = Boolean(precisionEnabled || hitPoints.length > 0);
+      const effectiveHeatmapMode = canTogglePrecision && heatmapMode === 'precision' ? 'precision' : 'zones';
+      const heatmapBody = effectiveHeatmapMode === 'precision'
+        ? renderPrecisionHeatmapBlockHTML(hitPoints, stats.precision, {
+            totalDarts: stats.heatmap.total,
+            precisionEnabled,
+            showFocusChips: true,
+            showDiagnostic: true,
+            showOverlay: true,
+            focusAttr: 'data-prec-focus',
+            focus: precisionFocus
+          })
+        : renderHeatmapBlockHTML(stats.heatmap.counts);
+
+      heatmapSectionHTML =
+        `<div class="stack-xs">` +
+          `<div class="heatmap-head">` +
+            `<div class="text-xs fw-bold text-muted">Carte de chaleur</div>` +
+            (canTogglePrecision ? renderHeatmapModeToggleHTML(effectiveHeatmapMode, 'data-hm-mode') : '') +
+          `</div>` +
+          heatmapBody +
+        `</div>`;
+    }
+
     const statsPanelHTML = !stats
       ? `<div class="card empty-state text-sm">Aucune ${isTraining ? 'session' : 'partie'} enregistrée en <strong>${escapeHTML(activeMode?.name || '')}</strong> pour ${escapeHTML(activeProfile.name)}.</div>`
       : `<div class="stack-md">` +
@@ -1182,10 +1216,7 @@ export function renderProfilesScreen(container, {
               `<div class="text-xs fw-bold text-muted">Répartition</div>` +
               renderDistributionHTML(stats.heatmap.counts) +
             `</div>` +
-            `<div class="stack-xs">` +
-              `<div class="text-xs fw-bold text-muted">Carte de chaleur</div>` +
-              renderHeatmapBlockHTML(stats.heatmap.counts) +
-            `</div>` +
+            heatmapSectionHTML +
           `</div>` +
         `</div>`;
 
@@ -1255,13 +1286,19 @@ export function renderProfilesScreen(container, {
     if (ptab) { onChangeState?.({ activeTab: ptab.dataset.ptab }); return; }
 
     const selProf = e.target.closest('[data-sel-prof]');
-    if (selProf) { onChangeState?.({ selectedProfileId: selProf.dataset.selProf, selectedModeId: null }); return; }
+    if (selProf) { onChangeState?.({ selectedProfileId: selProf.dataset.selProf, selectedModeId: null, precisionFocus: 'auto' }); return; }
 
     const selMode = e.target.closest('[data-sel-mode]');
-    if (selMode) { onChangeState?.({ selectedModeId: selMode.dataset.selMode }); return; }
+    if (selMode) { onChangeState?.({ selectedModeId: selMode.dataset.selMode, precisionFocus: 'auto' }); return; }
 
     const hmScope = e.target.closest('[data-hm-scope]');
-    if (hmScope) { onChangeState?.({ heatmapScope: hmScope.dataset.hmScope }); return; }
+    if (hmScope) { onChangeState?.({ heatmapScope: hmScope.dataset.hmScope, precisionFocus: 'auto' }); return; }
+
+    const hmMode = e.target.closest('[data-hm-mode]');
+    if (hmMode) { onChangeState?.({ heatmapMode: hmMode.dataset.hmMode === 'precision' ? 'precision' : 'zones' }); return; }
+
+    const pfBtn = e.target.closest('[data-prec-focus]');
+    if (pfBtn) { onChangeState?.({ precisionFocus: pfBtn.dataset.precFocus || 'auto' }); return; }
 
     const editBtn = e.target.closest('[data-edit-prof]');
     if (editBtn) { onEditProfile?.(editBtn.dataset.editProf); return; }
@@ -1314,6 +1351,7 @@ export function renderSettingsScreen(container, props) {
   const hapticsOk = supportsHaptics();
   const speechOk = supportsSpeech();
   const volPct = Math.round((settings.soundVolume ?? 0.7) * 100);
+  const precisionOn = settings.precisionHeatmapEnabled !== false;
 
   let title = 'Paramètres';
   let bodyHTML = '';
@@ -1326,6 +1364,7 @@ export function renderSettingsScreen(container, props) {
 
     const comfortSub = [
       settings.wakeLockEnabled ? 'Écran maintenu allumé' : 'Veille automatique',
+      precisionOn ? 'Heatmap précise active' : 'Heatmap par zones',
       !isStandalone ? 'Installer l’appli' : null
     ].filter(Boolean).join(' · ');
 
@@ -1434,6 +1473,12 @@ export function renderSettingsScreen(container, props) {
             `<div class="option-head">` +
               `<div><div class="option-label">Garder l’écran allumé</div><div class="text-xs text-muted">Évite la mise en veille pendant une partie</div></div>` +
               `<label class="switch"><input type="checkbox" data-set-bool="wakeLockEnabled" ${settings.wakeLockEnabled ? 'checked' : ''}/><span class="switch__track"></span></label>` +
+            `</div>` +
+          `</div>` +
+          `<div class="option-row">` +
+            `<div class="option-head">` +
+              `<div><div class="option-label">Heatmap de précision (x, y)</div><div class="text-xs text-muted">Enregistre l’impact exact via la loupe sur mobile ou au clic sur PC (3 000 derniers/profil)</div></div>` +
+              `<label class="switch"><input type="checkbox" data-set-bool="precisionHeatmapEnabled" ${precisionOn ? 'checked' : ''}/><span class="switch__track"></span></label>` +
             `</div>` +
           `</div>` +
         `</div>` +
