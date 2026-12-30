@@ -1,5 +1,5 @@
 /* ==========================================================================
-   TRIPLE 20 — Écrans hors-jeu (Accueil, Modes, Setup, Profils, Paramètres)
+   TRIPLE 20 — Écrans hors-jeu (Accueil, Modes, Entraînement, Setup, Profils)
    ========================================================================== */
 
 import {
@@ -16,8 +16,14 @@ import {
 import {
   getProfileSummary,
   computeProfileModeStats,
-  formatShortDate
+  formatShortDate,
+  formatDuration
 } from '../core/stats.js';
+import {
+  isTrainingMode,
+  evaluateTrainingGrade,
+  getBestTrainingGrade
+} from '../core/training.js';
 import {
   escapeHTML,
   icon,
@@ -29,6 +35,8 @@ import {
 import {
   renderDistributionHTML,
   renderHeatmapBlockHTML,
+  renderGradeBadgeHTML,
+  renderGradeCardHTML,
   showToast
 } from './overlays.js';
 
@@ -97,6 +105,7 @@ export function renderHomeScreen(container, {
   onVersionClick,
   onResume,
   onNewGame,
+  onTraining,
   onReplayLast,
   onProfiles,
   onSettings
@@ -139,6 +148,7 @@ export function renderHomeScreen(container, {
         `</div>` +
         `<div class="home-cta-group">` +
           `<button type="button" class="btn btn--primary home-play-btn" data-home-act="new">${icon('play', 20)} Jouer</button>` +
+          `<button type="button" class="btn btn--secondary home-train-btn" data-home-act="training">${icon('dumbbell', 18)} Entraînement</button>` +
           contextBtnHTML +
         `</div>` +
       `</div>` +
@@ -157,6 +167,7 @@ export function renderHomeScreen(container, {
     const act = btn.dataset.homeAct;
     if (act === 'resume') onResume?.();
     else if (act === 'new') onNewGame?.();
+    else if (act === 'training') onTraining?.();
     else if (act === 'replay') onReplayLast?.();
     else if (act === 'profiles') onProfiles?.();
     else if (act === 'settings') onSettings?.();
@@ -317,6 +328,154 @@ export function renderModesScreen(container, props) {
 }
 
 /* ==========================================================================
+   2B. ESPACE ENTRAÎNEMENT SOLO (grades & routine guidée)
+   ========================================================================== */
+function renderTrainingRowHTML(m, bestGrade, { featured = false } = {}) {
+  const metaParts = ['Solo'];
+  if (m.duration) metaParts.push(m.duration);
+  if (m.id === 'jdc') metaParts.push('19 volées');
+
+  const badgeHTML = bestGrade
+    ? renderGradeBadgeHTML(bestGrade, { showIcon: true })
+    : (featured ? `<span class="pill pill--accent">Recommandé</span>` : '');
+
+  return (
+    `<article class="mode-row${featured ? ' mode-row--featured' : ''}" data-mode-id="${escapeHTML(m.id)}" tabindex="0">` +
+      `<div class="mode-row__visual">${getModeVisualSVG(m.id)}</div>` +
+      `<div class="mode-row__body">` +
+        `<div class="mode-row__head">` +
+          `<span class="mode-row__title truncate">${escapeHTML(m.name)}</span>` +
+          badgeHTML +
+        `</div>` +
+        `<div class="mode-row__desc">${escapeHTML(m.shortDesc)}</div>` +
+        `<div class="mode-row__meta">${escapeHTML(metaParts.join(' · '))}</div>` +
+      `</div>` +
+      `<div class="mode-row__actions">` +
+        `<button type="button" class="mode-row__btn" data-rules="${escapeHTML(m.id)}" aria-label="Règles de ${escapeHTML(m.name)}">?</button>` +
+      `</div>` +
+    `</article>`
+  );
+}
+
+export function renderTrainingScreen(container, {
+  modes = [],
+  profiles = [],
+  history = [],
+  selectedProfileId = null,
+  onSelectProfile,
+  onAddProfile,
+  onOpenRules,
+  onSelectMode,
+  onBack
+}) {
+  const activeProfile = profiles.find((p) => p.id === selectedProfileId) || profiles[0] || null;
+  const gradeByMode = new Map();
+  let gradedCount = 0;
+
+  if (activeProfile) {
+    for (const m of modes) {
+      const g = getBestTrainingGrade(history, activeProfile.id, m.id);
+      if (g) {
+        gradeByMode.set(m.id, g);
+        gradedCount++;
+      }
+    }
+  }
+
+  let profileBlockHTML = '';
+  if (profiles.length === 0) {
+    profileBlockHTML =
+      `<div class="card training-profile-note" style="padding:12px 14px;">` +
+        `<span class="text-xs text-muted" style="flex:1;min-width:160px;">Crée un profil pour enregistrer tes grades et suivre ta progression.</span>` +
+        `<button type="button" class="btn btn--secondary btn--sm" data-add-prof>${icon('plus', 14)} Créer un profil</button>` +
+      `</div>`;
+  } else {
+    profileBlockHTML =
+      `<div class="stack-xs">` +
+        `<div class="row-between">` +
+          `<span class="text-xs fw-bold text-muted">Profil suivi</span>` +
+          `<span class="text-xs text-faint tabular">${gradedCount}/${modes.length} gradé${gradedCount > 1 ? 's' : ''}</span>` +
+        `</div>` +
+        `<div class="row-wrap">` +
+          profiles.map((p) => {
+            const isSel = activeProfile && p.id === activeProfile.id;
+            return (
+              `<button type="button" class="player-chip${isSel ? ' is-active-solo' : ''}" style="${isSel ? `border-color:${escapeHTML(p.color)};` : ''}" data-train-prof="${escapeHTML(p.id)}">` +
+                `<span class="avatar avatar--sm" style="--player-color:${escapeHTML(p.color)}">${escapeHTML(p.emoji)}</span>` +
+                `<span>${escapeHTML(p.name)}</span>` +
+              `</button>`
+            );
+          }).join('') +
+          `<button type="button" class="player-chip" data-add-prof style="border-style:dashed;color:var(--accent);">${icon('plus', 14)} Nouveau</button>` +
+        `</div>` +
+      `</div>`;
+  }
+
+  const byId = new Map(modes.map((m) => [m.id, m]));
+  const routine = byId.get('routine');
+  const checkoutModes = ['game121', 'catch40'].map((id) => byId.get(id)).filter(Boolean);
+  const precisionModes = ['jdc', 'bobs27', 'hundredDarts'].map((id) => byId.get(id)).filter(Boolean);
+  const knownIds = new Set(['routine', 'game121', 'catch40', 'jdc', 'bobs27', 'hundredDarts']);
+  const extraModes = modes.filter((m) => !knownIds.has(m.id));
+
+  let sectionsHTML = '';
+  if (routine) {
+    sectionsHTML +=
+      `<section class="modes-section">` +
+        `<div class="section-title">Séance guidée</div>` +
+        `<div class="modes-list">${renderTrainingRowHTML(routine, gradeByMode.get(routine.id), { featured: true })}</div>` +
+      `</section>`;
+  }
+
+  if (checkoutModes.length > 0) {
+    sectionsHTML +=
+      `<section class="modes-section">` +
+        `<div class="section-title">Checkouts & finitions</div>` +
+        `<div class="modes-list">${checkoutModes.map((m) => renderTrainingRowHTML(m, gradeByMode.get(m.id))).join('')}</div>` +
+      `</section>`;
+  }
+
+  const others = [...precisionModes, ...extraModes];
+  if (others.length > 0) {
+    sectionsHTML +=
+      `<section class="modes-section">` +
+        `<div class="section-title">Circuit, doubles & précision</div>` +
+        `<div class="modes-list">${others.map((m) => renderTrainingRowHTML(m, gradeByMode.get(m.id))).join('')}</div>` +
+      `</section>`;
+  }
+
+  container.innerHTML =
+    pageHeaderHTML({
+      title: 'Entraînement',
+      rightHTML: `<span class="pill">Solo</span>`
+    }) +
+    `<div class="container stack-md" style="padding-bottom:24px;">` +
+      profileBlockHTML +
+      sectionsHTML +
+    `</div>`;
+
+  container.onclick = (e) => {
+    if (e.target.closest('[data-nav="back"]')) { onBack?.(); return; }
+    if (e.target.closest('[data-add-prof]')) { onAddProfile?.(); return; }
+
+    const profBtn = e.target.closest('[data-train-prof]');
+    if (profBtn) { onSelectProfile?.(profBtn.dataset.trainProf); return; }
+
+    const rulesBtn = e.target.closest('[data-rules]');
+    if (rulesBtn) {
+      e.stopPropagation();
+      onOpenRules?.(rulesBtn.dataset.rules);
+      return;
+    }
+
+    const row = e.target.closest('[data-mode-id]');
+    if (row) {
+      onSelectMode?.(row.dataset.modeId);
+    }
+  };
+}
+
+/* ==========================================================================
    3. PARAMÉTRAGE PROGRESSIF D'UNE PARTIE (SETUP)
    ========================================================================== */
 function formatOptionValue(opt, value) {
@@ -434,6 +593,7 @@ export function renderSetupScreen(container, props) {
 
   if (!mode || !draft) return;
 
+  const isSoloTraining = Boolean(draft.isSoloTraining || isTrainingMode(mode.id));
   const token = draft._token ?? null;
   if (lastSetupModeId !== mode.id || (token !== null && lastSetupToken !== token)) {
     openHelpKeys.clear();
@@ -468,16 +628,23 @@ export function renderSetupScreen(container, props) {
 
   const stepsHTML = stepsParts.length > 0
     ? `<div class="setup-steps">${stepsParts.join('')}</div>`
-    : `<div class="text-xs text-muted text-center" style="padding:2px 0;">${escapeHTML(typeof mode.getOptionsSummary === 'function' ? mode.getOptionsSummary(opts) : mode.shortDesc)}</div>`;
+    : `<div class="card text-center stack-xs" style="padding:14px;">` +
+        `<div class="text-sm fw-bold">${escapeHTML(typeof mode.getOptionsSummary === 'function' ? mode.getOptionsSummary(opts) : mode.name)}</div>` +
+        `<div class="text-xs text-muted">${escapeHTML(mode.shortDesc)}</div>` +
+      `</div>`;
 
   const roster = draft.players || [];
   const selectedProfileIds = new Set(roster.filter((p) => !p.isGuest && p.profileId).map((p) => p.profileId));
-  const canUseTeams = Boolean(mode.supportsTeams && roster.length >= 2);
+  const canUseTeams = Boolean(!isSoloTraining && mode.supportsTeams && roster.length >= 2);
   const isTeams = Boolean(canUseTeams && draft.isTeams);
   const teamCount = Math.min(4, Math.max(2, Number(draft.teamCount) || 2));
 
   let validationMsg = '';
-  if (roster.length < (mode.minPlayers || 1)) {
+  if (isSoloTraining) {
+    if (roster.length !== 1) {
+      validationMsg = 'Sélectionne un profil pour lancer la séance.';
+    }
+  } else if (roster.length < (mode.minPlayers || 1)) {
     validationMsg = `Ajoute au moins ${mode.minPlayers} joueur${mode.minPlayers > 1 ? 's' : ''}.`;
   } else if (roster.length > (mode.maxPlayers || 8)) {
     validationMsg = `Maximum ${mode.maxPlayers} joueurs pour ce mode.`;
@@ -492,94 +659,131 @@ export function renderSetupScreen(container, props) {
   let footerHTML = '';
 
   if (allVisibleAnswered) {
-    const profileChipsHTML =
-      `<div class="row-wrap">` +
-        profiles.map((p) => {
-          const added = selectedProfileIds.has(p.id);
-          return (
-            `<button type="button" class="player-chip${added ? ' is-selected' : ''}" data-add-profile="${escapeHTML(p.id)}" ${added ? 'disabled' : ''}>` +
-              `<span class="avatar avatar--sm" style="--player-color:${escapeHTML(p.color)}">${escapeHTML(p.emoji)}</span>` +
-              `<span>${escapeHTML(p.name)}</span>` +
-            `</button>`
-          );
-        }).join('') +
-        `<button type="button" class="player-chip" data-new-profile style="border-style:dashed;color:var(--accent);">${icon('plus', 14)} Profil</button>` +
-      `</div>`;
+    if (isSoloTraining) {
+      const currentSolo = roster[0] || null;
+      const soloCardBody = profiles.length > 0
+        ? `<div class="row-wrap">` +
+            profiles.map((p) => {
+              const isSel = Boolean(currentSolo && !currentSolo.isGuest && currentSolo.profileId === p.id);
+              return (
+                `<button type="button" class="player-chip${isSel ? ' is-active-solo' : ''}" style="${isSel ? `border-color:${escapeHTML(p.color)};` : ''}" data-solo-profile="${escapeHTML(p.id)}">` +
+                  `<span class="avatar avatar--sm" style="--player-color:${escapeHTML(p.color)}">${escapeHTML(p.emoji)}</span>` +
+                  `<span>${escapeHTML(p.name)}</span>` +
+                `</button>`
+              );
+            }).join('') +
+            `<button type="button" class="player-chip" data-new-profile style="border-style:dashed;color:var(--accent);">${icon('plus', 14)} Profil</button>` +
+          `</div>`
+        : `<div class="training-profile-note">` +
+            `<span class="text-xs text-muted" style="flex:1;min-width:160px;">Mode solo rapide. Crée un profil pour sauvegarder tes grades et ta progression.</span>` +
+            `<button type="button" class="btn btn--secondary btn--sm" data-new-profile>${icon('plus', 14)} Profil</button>` +
+          `</div>`;
 
-    const rosterHTML = roster.length > 0
-      ? `<div class="roster-list">` +
-          roster.map((p, idx) => {
-            const tIdx = (typeof p.teamIndex === 'number' ? p.teamIndex : idx) % teamCount;
-            const tColor = PLAYER_COLORS[tIdx % PLAYER_COLORS.length];
+      playersSectionHTML =
+        `<div class="setup-reveal stack-md">` +
+          `<div class="card stack-sm">` +
+            `<div class="row-between">` +
+              `<div class="section-title" style="margin:0;">Joueur (solo)</div>` +
+              `<span class="text-xs text-faint">Grade calculé à la fin</span>` +
+            `</div>` +
+            soloCardBody +
+          `</div>` +
+          `<div class="setup-inline-opt">` +
+            `<span class="text-xs text-muted">Enregistrer dans les statistiques</span>` +
+            `<label class="switch"><input type="checkbox" id="setup-record-stats" ${draft.recordStats !== false ? 'checked' : ''}/><span class="switch__track"></span></label>` +
+          `</div>` +
+        `</div>`;
+    } else {
+      const profileChipsHTML =
+        `<div class="row-wrap">` +
+          profiles.map((p) => {
+            const added = selectedProfileIds.has(p.id);
             return (
-              `<div class="roster-item">` +
-                `<span class="roster-item__order tabular">${idx + 1}</span>` +
+              `<button type="button" class="player-chip${added ? ' is-selected' : ''}" data-add-profile="${escapeHTML(p.id)}" ${added ? 'disabled' : ''}>` +
                 `<span class="avatar avatar--sm" style="--player-color:${escapeHTML(p.color)}">${escapeHTML(p.emoji)}</span>` +
-                `<div class="roster-item__info">` +
-                  `<div class="roster-item__name truncate">${escapeHTML(p.name)}</div>` +
-                  (p.isGuest && !/^invit[ée]/i.test(p.name) ? `<div class="text-xs text-faint">Invité</div>` : '') +
-                `</div>` +
-                (isTeams
-                  ? `<button type="button" class="roster-item__team" style="--team-color:${tColor};" data-cycle-team="${idx}" title="Changer d’équipe">Éq. ${tIdx + 1}</button>`
-                  : '') +
-                `<button type="button" class="icon-btn icon-btn--ghost icon-btn--sm" data-move-pl="${idx}:-1" ${idx === 0 ? 'disabled' : ''} aria-label="Monter">${icon('chevronUp', 16)}</button>` +
-                `<button type="button" class="icon-btn icon-btn--ghost icon-btn--sm" data-move-pl="${idx}:1" ${idx === roster.length - 1 ? 'disabled' : ''} aria-label="Descendre">${icon('chevronDown', 16)}</button>` +
-                `<button type="button" class="icon-btn icon-btn--ghost icon-btn--sm" data-rem-pl="${idx}" aria-label="Retirer" style="color:var(--danger);">${icon('close', 15)}</button>` +
-              `</div>`
+                `<span>${escapeHTML(p.name)}</span>` +
+              `</button>`
             );
           }).join('') +
-        `</div>`
-      : `<div class="empty-state text-sm" style="padding:14px 8px;">Sélectionne un profil ou ajoute un invité pour jouer.</div>`;
+          `<button type="button" class="player-chip" data-new-profile style="border-style:dashed;color:var(--accent);">${icon('plus', 14)} Profil</button>` +
+        `</div>`;
 
-    const teamSelectorHTML = canUseTeams
-      ? `<div class="segmented">` +
-          `<button type="button" class="segmented__btn${!isTeams ? ' is-active' : ''}" data-team-mode="ffa">Chacun pour soi</button>` +
-          `<button type="button" class="segmented__btn${isTeams ? ' is-active' : ''}" data-team-mode="teams">Équipes</button>` +
-        `</div>` +
-        (isTeams
-          ? `<div class="option-head">` +
-              `<span class="text-xs fw-bold text-muted">Nombre d’équipes <span class="text-faint">(clique sur Éq. pour changer)</span></span>` +
-              `<div class="segmented" style="width:140px;">` +
-                [2, 3, 4].map((n) => `<button type="button" class="segmented__btn${teamCount === n ? ' is-active' : ''}" data-team-count="${n}" style="min-height:30px;">${n}</button>`).join('') +
-              `</div>` +
-            `</div>`
-          : '')
-      : '';
-
-    playersSectionHTML =
-      `<div class="setup-reveal stack-md">` +
-        `<div class="card stack-md">` +
-          `<div class="row-between">` +
-            `<div class="section-title" style="margin:0;">Joueurs (${roster.length}/${mode.maxPlayers || 8})</div>` +
-            (roster.length >= 2
-              ? `<div class="row">` +
-                  `<button type="button" class="btn btn--secondary btn--sm" data-shuffle-pl>${icon('shuffle', 14)} Mélanger</button>` +
-                  `<button type="button" class="btn btn--secondary btn--sm" data-bulloff>${icon('target', 14)} Tir au centre</button>` +
+      const rosterHTML = roster.length > 0
+        ? `<div class="roster-list">` +
+            roster.map((p, idx) => {
+              const tIdx = (typeof p.teamIndex === 'number' ? p.teamIndex : idx) % teamCount;
+              const tColor = PLAYER_COLORS[tIdx % PLAYER_COLORS.length];
+              return (
+                `<div class="roster-item">` +
+                  `<span class="roster-item__order tabular">${idx + 1}</span>` +
+                  `<span class="avatar avatar--sm" style="--player-color:${escapeHTML(p.color)}">${escapeHTML(p.emoji)}</span>` +
+                  `<div class="roster-item__info">` +
+                    `<div class="roster-item__name truncate">${escapeHTML(p.name)}</div>` +
+                    (p.isGuest && !/^invit[ée]/i.test(p.name) ? `<div class="text-xs text-faint">Invité</div>` : '') +
+                  `</div>` +
+                  (isTeams
+                    ? `<button type="button" class="roster-item__team" style="--team-color:${tColor};" data-cycle-team="${idx}" title="Changer d’équipe">Éq. ${tIdx + 1}</button>`
+                    : '') +
+                  `<button type="button" class="icon-btn icon-btn--ghost icon-btn--sm" data-move-pl="${idx}:-1" ${idx === 0 ? 'disabled' : ''} aria-label="Monter">${icon('chevronUp', 16)}</button>` +
+                  `<button type="button" class="icon-btn icon-btn--ghost icon-btn--sm" data-move-pl="${idx}:1" ${idx === roster.length - 1 ? 'disabled' : ''} aria-label="Descendre">${icon('chevronDown', 16)}</button>` +
+                  `<button type="button" class="icon-btn icon-btn--ghost icon-btn--sm" data-rem-pl="${idx}" aria-label="Retirer" style="color:var(--danger);">${icon('close', 15)}</button>` +
                 `</div>`
-              : '') +
-          `</div>` +
-          teamSelectorHTML +
-          rosterHTML +
-          `<div class="stack-xs">` +
-            `<span class="text-xs fw-bold text-muted">Ajouter un profil</span>` +
-            profileChipsHTML +
-          `</div>` +
-          `<form class="row" id="guest-form" autocomplete="off">` +
-            `<input type="text" id="guest-name" class="input input--sm" maxlength="20" placeholder="Invité rapide (ex. Invité ${roster.length + 1})"/>` +
-            `<button type="submit" class="btn btn--secondary btn--sm" ${roster.length >= (mode.maxPlayers || 8) ? 'disabled' : ''}>${icon('userPlus', 15)} Ajouter</button>` +
-          `</form>` +
-        `</div>` +
-        `<div class="setup-inline-opt">` +
-          `<span class="text-xs text-muted">Enregistrer dans les statistiques</span>` +
-          `<label class="switch"><input type="checkbox" id="setup-record-stats" ${draft.recordStats !== false ? 'checked' : ''}/><span class="switch__track"></span></label>` +
-        `</div>` +
-      `</div>`;
+              );
+            }).join('') +
+          `</div>`
+        : `<div class="empty-state text-sm" style="padding:14px 8px;">Sélectionne un profil ou ajoute un invité pour jouer.</div>`;
 
+      const teamSelectorHTML = canUseTeams
+        ? `<div class="segmented">` +
+            `<button type="button" class="segmented__btn${!isTeams ? ' is-active' : ''}" data-team-mode="ffa">Chacun pour soi</button>` +
+            `<button type="button" class="segmented__btn${isTeams ? ' is-active' : ''}" data-team-mode="teams">Équipes</button>` +
+          `</div>` +
+          (isTeams
+            ? `<div class="option-head">` +
+                `<span class="text-xs fw-bold text-muted">Nombre d’équipes <span class="text-faint">(clique sur Éq. pour changer)</span></span>` +
+                `<div class="segmented" style="width:140px;">` +
+                  [2, 3, 4].map((n) => `<button type="button" class="segmented__btn${teamCount === n ? ' is-active' : ''}" data-team-count="${n}" style="min-height:30px;">${n}</button>`).join('') +
+                `</div>` +
+              `</div>`
+            : '')
+        : '';
+
+      playersSectionHTML =
+        `<div class="setup-reveal stack-md">` +
+          `<div class="card stack-md">` +
+            `<div class="row-between">` +
+              `<div class="section-title" style="margin:0;">Joueurs (${roster.length}/${mode.maxPlayers || 8})</div>` +
+              (roster.length >= 2
+                ? `<div class="row">` +
+                    `<button type="button" class="btn btn--secondary btn--sm" data-shuffle-pl>${icon('shuffle', 14)} Mélanger</button>` +
+                    `<button type="button" class="btn btn--secondary btn--sm" data-bulloff>${icon('target', 14)} Tir au centre</button>` +
+                  `</div>`
+                : '') +
+            `</div>` +
+            teamSelectorHTML +
+            rosterHTML +
+            `<div class="stack-xs">` +
+              `<span class="text-xs fw-bold text-muted">Ajouter un profil</span>` +
+              profileChipsHTML +
+            `</div>` +
+            `<form class="row" id="guest-form" autocomplete="off">` +
+              `<input type="text" id="guest-name" class="input input--sm" maxlength="20" placeholder="Invité rapide (ex. Invité ${roster.length + 1})"/>` +
+              `<button type="submit" class="btn btn--secondary btn--sm" ${roster.length >= (mode.maxPlayers || 8) ? 'disabled' : ''}>${icon('userPlus', 15)} Ajouter</button>` +
+            `</form>` +
+          `</div>` +
+          `<div class="setup-inline-opt">` +
+            `<span class="text-xs text-muted">Enregistrer dans les statistiques</span>` +
+            `<label class="switch"><input type="checkbox" id="setup-record-stats" ${draft.recordStats !== false ? 'checked' : ''}/><span class="switch__track"></span></label>` +
+          `</div>` +
+        `</div>`;
+    }
+
+    const startLabel = isSoloTraining ? 'Lancer la séance' : 'Lancer la partie';
     footerHTML =
       `<div class="sticky-footer">` +
         `<div class="sticky-footer__inner stack-xs">` +
           (validationMsg ? `<div class="text-xs text-center" style="color:var(--warning);font-weight:700;">${escapeHTML(validationMsg)}</div>` : '') +
-          `<button type="button" class="btn btn--primary btn--lg btn--block" data-start ${validationMsg ? 'disabled' : ''}>${icon('play', 20)} Lancer la partie</button>` +
+          `<button type="button" class="btn btn--primary btn--lg btn--block" data-start ${validationMsg ? 'disabled' : ''}>${icon('play', 20)} ${startLabel}</button>` +
         `</div>` +
       `</div>`;
   }
@@ -716,6 +920,26 @@ export function renderSetupScreen(container, props) {
       return;
     }
 
+    const soloProf = e.target.closest('[data-solo-profile]');
+    if (soloProf) {
+      const prof = profiles.find((p) => p.id === soloProf.dataset.soloProfile);
+      if (!prof) return;
+      patchDraft({
+        players: [{
+          id: prof.id,
+          profileId: prof.id,
+          isGuest: false,
+          name: prof.name,
+          emoji: prof.emoji,
+          color: prof.color,
+          teamIndex: 0,
+          inputMode: prof.inputMode || 'board',
+          checkoutAssist: prof.checkoutAssist !== false
+        }]
+      });
+      return;
+    }
+
     const tmBtn = e.target.closest('[data-team-mode]');
     if (tmBtn && !tmBtn.disabled) {
       const nextIsTeams = tmBtn.dataset.teamMode === 'teams';
@@ -836,19 +1060,25 @@ export function renderProfilesScreen(container, {
       ? `<div class="card empty-state">Aucune partie terminée pour le moment.<br/><span class="text-xs text-faint">Tes matchs apparaîtront ici automatiquement.</span></div>`
       : `<div class="stack-xs">` +
           history.map((entry) => {
+            const players = entry.players || [];
+            const isSolo = players.length <= 1;
             const winner = (entry.rankings || []).find((r) => r.isWinner);
-            const names = (entry.players || []).map((p) => p.name).join(', ');
+            const names = players.map((p) => p.name).join(', ');
+            const histGrade = isSolo && isTrainingMode(entry.modeId) && players[0]
+              ? evaluateTrainingGrade(entry.modeId, players[0].modeStats, entry.options)
+              : null;
             return (
               `<div class="history-item">` +
                 `<div class="history-item__main" data-open-hist="${escapeHTML(entry.id)}">` +
-                  `<div class="row">` +
+                  `<div class="row" style="flex-wrap:wrap;gap:6px;">` +
                     `<strong class="text-sm truncate">${escapeHTML(entry.modeName)}</strong>` +
+                    (histGrade ? renderGradeBadgeHTML(histGrade) : '') +
                     (entry.subtitle ? `<span class="text-xs text-faint truncate">${escapeHTML(entry.subtitle)}</span>` : '') +
                     (entry.recordStats === false ? `<span class="pill">Hors-stats</span>` : '') +
                   `</div>` +
                   `<div class="text-xs text-muted truncate" style="margin-top:2px;">` +
                     `${escapeHTML(formatShortDate(entry.finishedAt))} · ${escapeHTML(names)}` +
-                    (winner && (entry.players || []).length > 1 ? ` · 🏆 ${escapeHTML(winner.name)}` : '') +
+                    (winner && players.length > 1 ? ` · 🏆 ${escapeHTML(winner.name)}` : '') +
                   `</div>` +
                 `</div>` +
                 `<button type="button" class="icon-btn icon-btn--ghost icon-btn--sm" data-del-hist="${escapeHTML(entry.id)}" aria-label="Supprimer" style="color:var(--danger);">${icon('trash', 16)}</button>` +
@@ -871,13 +1101,16 @@ export function renderProfilesScreen(container, {
     const orderedModes = [...availableModes].sort((a, b) => (playedSet.has(a.id) ? 0 : 1) - (playedSet.has(b.id) ? 0 : 1));
     const activeMode = orderedModes.find((m) => m.id === selectedModeId) || orderedModes[0];
     const stats = activeMode ? computeProfileModeStats(history, activeProfile.id, activeMode.id, heatmapScope) : null;
+    const isTraining = isTrainingMode(activeMode?.id);
 
     let overviewHTML = '';
     if (stats) {
       const showWins = Boolean(activeMode?.id !== 'freePlay' && (stats.multiMatches || 0) > 0);
       const hasMixedSoloMulti = showWins && stats.multiMatches < stats.matchesPlayed;
+      const countLabel = isTraining || activeMode?.id === 'freePlay' ? 'Sessions' : 'Parties';
+
       const overviewBoxes = [
-        { label: 'Parties', value: String(stats.matchesPlayed) },
+        { label: countLabel, value: String(stats.matchesPlayed) },
         ...(showWins
           ? [
               {
@@ -889,19 +1122,39 @@ export function renderProfilesScreen(container, {
           : []),
         { label: 'Fléchettes', value: String(stats.totalDarts) }
       ];
-      const gridStyle = overviewBoxes.length === 2
-        ? ' style="grid-template-columns:repeat(2, minmax(0, 1fr));"'
+
+      if (!showWins && isTraining && stats.avgDurationMs > 0) {
+        overviewBoxes.push({ label: 'Durée moy.', value: formatDuration(stats.avgDurationMs) });
+      }
+
+      const gridCls = overviewBoxes.length === 2
+        ? 'stats-grid stats-grid--2'
+        : overviewBoxes.length === 3
+          ? 'stats-grid stats-grid--3'
+          : 'stats-grid';
+      const valStyle = overviewBoxes.length === 3
+        ? ' style="font-size:clamp(0.88rem, 3.5vw, 1.15rem);"'
         : '';
+
       overviewHTML =
-        `<div class="stats-grid"${gridStyle}>` +
-          overviewBoxes.map((b) => `<div class="stat-box"><span class="stat-box__val tabular">${escapeHTML(b.value)}</span><span class="stat-box__label">${escapeHTML(b.label)}</span></div>`).join('') +
+        `<div class="${gridCls}">` +
+          overviewBoxes.map((b) => `<div class="stat-box"><span class="stat-box__val tabular"${valStyle}>${escapeHTML(b.value)}</span><span class="stat-box__label">${escapeHTML(b.label)}</span></div>`).join('') +
         `</div>`;
     }
 
+    const gradeCardHTML = stats && isTraining
+      ? renderGradeCardHTML(stats.bestGrade, {
+          modeId: activeMode.id,
+          kicker: 'Meilleur grade',
+          showUnranked: false
+        })
+      : '';
+
     const statsPanelHTML = !stats
-      ? `<div class="card empty-state text-sm">Aucune partie enregistrée en <strong>${escapeHTML(activeMode?.name || '')}</strong> pour ${escapeHTML(activeProfile.name)}.</div>`
+      ? `<div class="card empty-state text-sm">Aucune ${isTraining ? 'session' : 'partie'} enregistrée en <strong>${escapeHTML(activeMode?.name || '')}</strong> pour ${escapeHTML(activeProfile.name)}.</div>`
       : `<div class="stack-md">` +
           overviewHTML +
+          gradeCardHTML +
           (stats.specific.length > 0
             ? `<div class="card stack-xs">` +
                 `<div class="section-title">${escapeHTML(activeMode.name)} — Détails</div>` +
