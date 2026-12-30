@@ -112,6 +112,19 @@ export function getHeatColor(ratio) {
   return `rgba(${red}, ${green}, ${blue}, 0.88)`;
 }
 
+function getCountUpRounds(entry, player) {
+  const raw = Number(entry.options?.rounds);
+  if (Number.isFinite(raw) && raw > 0) return Math.round(raw);
+  if (typeof entry.subtitle === 'string') {
+    const slashMatch = entry.subtitle.match(/\/\s*(\d+)/);
+    if (slashMatch) return Number(slashMatch[1]);
+    const wordMatch = entry.subtitle.match(/(\d+)\s*tours?/i);
+    if (wordMatch) return Number(wordMatch[1]);
+  }
+  const fromDarts = Math.round((Number(player.dartsThrown) || 0) / 3);
+  return fromDarts > 0 ? fromDarts : 8;
+}
+
 /**
  * Résumé léger d'un profil (aucune moyenne globale entre modes).
  */
@@ -155,24 +168,29 @@ export function computeProfileModeStats(history, profileId, modeId, heatmapScope
     return null;
   }
 
-  let wins = 0;
+  let multiMatches = 0;
+  let multiWins = 0;
   let totalDarts = 0;
-  const allHits = {};
 
-  for (const { player } of entries) {
-    if (player.isWinner) wins++;
+  for (const { entry, player } of entries) {
+    const competitorCount = Array.isArray(entry.rankings) && entry.rankings.length > 0
+      ? entry.rankings.length
+      : (entry.players || []).length;
+    if (modeId !== 'freePlay' && competitorCount > 1) {
+      multiMatches++;
+      if (player.isWinner) multiWins++;
+    }
     totalDarts += Number(player.dartsThrown) || 0;
-    mergeZoneHits(allHits, player.hitsByZone);
   }
 
-  // Heatmap filtrée selon la portée demandée
+  // Répartition et heatmap filtrées selon la portée demandée
   const sliceCount = heatmapScope === '1' ? 1 : heatmapScope === '10' ? 10 : entries.length;
   const scopedHits = {};
   for (let i = 0; i < Math.min(sliceCount, entries.length); i++) {
     mergeZoneHits(scopedHits, entries[i].player.hitsByZone);
   }
 
-  const distribution = computeDistribution(allHits);
+  const distribution = computeDistribution(scopedHits);
   const heatmap = buildZoneHeatmapData(scopedHits);
 
   // Ordre chronologique (ancien -> récent) pour les courbes d'évolution
@@ -180,12 +198,15 @@ export function computeProfileModeStats(history, profileId, modeId, heatmapScope
   const recent = chrono.slice(-15);
 
   const { specific, trend } = buildModeSpecificStats(modeId, entries, recent, heatmap, totalDarts);
+  const winRate = multiMatches > 0 ? Math.round((multiWins / multiMatches) * 100) : 0;
 
   return {
     modeId,
     matchesPlayed: entries.length,
-    wins,
-    winRate: Math.round((wins / entries.length) * 100),
+    multiMatches,
+    multiWins,
+    wins: multiWins,
+    winRate,
     totalDarts,
     distribution,
     heatmap,
@@ -277,32 +298,66 @@ function buildModeSpecificStats(modeId, entries, recent, heatmap, totalDarts) {
     let bestScore = 0;
     let sumScores = 0;
     let bestTurn = 0;
+    const byRounds = new Map();
 
-    for (const { player } of entries) {
+    for (const { entry, player } of entries) {
       const m = player.modeStats || {};
       const sc = Number(m.score) || 0;
       sumScores += sc;
       bestScore = Math.max(bestScore, sc);
       bestTurn = Math.max(bestTurn, Number(m.bestTurn) || 0);
+
+      const rounds = getCountUpRounds(entry, player);
+      const group = byRounds.get(rounds) || { sum: 0, count: 0, best: 0 };
+      group.sum += sc;
+      group.count += 1;
+      group.best = Math.max(group.best, sc);
+      byRounds.set(rounds, group);
     }
 
-    const avgScore = Math.round(sumScores / entries.length);
     const avg3 = totalDarts > 0 ? (sumScores / totalDarts) * 3 : 0;
+    const roundKeys = Array.from(byRounds.keys()).sort((a, b) => a - b);
 
-    specific.push(
-      { label: 'Meilleur score', value: String(bestScore) },
-      { label: 'Score moyen', value: String(avgScore) },
-      { label: 'Moy. 3 flèches', value: avg3.toFixed(1) },
-      { label: 'Meilleure volée', value: String(bestTurn) }
-    );
-
-    trend = {
-      label: 'Évolution du score final',
-      points: recent.map(({ entry, player }) => ({
-        value: Number(player.modeStats?.score) || 0,
-        date: entry.finishedAt
-      }))
-    };
+    if (roundKeys.length <= 1) {
+      const onlyRounds = roundKeys[0] || 8;
+      const avgScore = Math.round(sumScores / entries.length);
+      specific.push(
+        { label: `Meilleur (${onlyRounds} t.)`, value: String(bestScore) },
+        { label: 'Score moyen', value: String(avgScore) },
+        { label: 'Moy. 3 flèches', value: avg3.toFixed(1) },
+        { label: 'Meilleure volée', value: String(bestTurn) }
+      );
+      trend = {
+        label: `Évolution du score (${onlyRounds} tours)`,
+        points: recent.map(({ entry, player }) => ({
+          value: Number(player.modeStats?.score) || 0,
+          date: entry.finishedAt
+        }))
+      };
+    } else {
+      specific.push(
+        { label: 'Moy. 3 flèches', value: avg3.toFixed(1) },
+        { label: 'Meilleure volée', value: String(bestTurn) }
+      );
+      for (const r of roundKeys) {
+        const g = byRounds.get(r);
+        specific.push({
+          label: `Moy. ${r} t. (max ${g.best})`,
+          value: String(Math.round(g.sum / g.count))
+        });
+      }
+      trend = {
+        label: 'Évolution de la moyenne (3 flèches)',
+        points: recent.map(({ entry, player }) => {
+          const darts = Number(player.dartsThrown) || 0;
+          const sc = Number(player.modeStats?.score) || 0;
+          return {
+            value: darts > 0 ? Number(((sc / darts) * 3).toFixed(1)) : 0,
+            date: entry.finishedAt
+          };
+        })
+      };
+    }
   } else if (modeId === 'aroundTheClock') {
     let totalHits = 0;
     let finishedCount = 0;
