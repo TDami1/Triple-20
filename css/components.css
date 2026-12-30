@@ -1,5 +1,5 @@
 /* ==========================================================================
-   TRIPLE 20 — Composants & Écrans hors-jeu (v2.4.0)
+   TRIPLE 20 — Composants & Écrans hors-jeu (v2.4.1)
    ========================================================================== */
 
 /* ---------- En-tête de page ---------- */
@@ -1558,6 +1558,21 @@
   max-width: 240px;
 }
 
+.mode-target-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.mode-target-bar__chips {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
 .dist-bar {
   display: flex;
   height: 12px;
@@ -1599,7 +1614,12 @@
 
 .heatmap-mode-toggle {
   width: 172px;
+  max-width: 100%;
   flex-shrink: 0;
+}
+
+.heatmap-mode-toggle--3 {
+  width: 222px;
 }
 
 .heatmap-mode-toggle .segmented__btn {
