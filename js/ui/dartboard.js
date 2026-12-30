@@ -284,9 +284,10 @@ export function createDartboard({ container, onDart, onInteractionStart, onLoupe
   svg.setAttribute('class', 'dartboard-svg');
   svg.setAttribute('role', 'img');
   svg.setAttribute('aria-label', 'Cible de fléchettes interactive');
-  svg.innerHTML = `<g class="db-base">${getStaticBoardMarkup()}</g><g class="db-overlays"></g>`;
+  svg.innerHTML = `<g class="db-base">${getStaticBoardMarkup()}</g><g class="db-overlays"></g><g class="db-fx"></g>`;
 
   const overlayLayer = svg.querySelector('.db-overlays');
+  const fxLayer = svg.querySelector('.db-fx');
   wrap.appendChild(svg);
   container.appendChild(wrap);
 
@@ -309,6 +310,7 @@ export function createDartboard({ container, onDart, onInteractionStart, onLoupe
   let locked = false;
   let activePointerId = null;
   let holdTimer = null;
+  let fxTimer = null;
   let loupeVisible = false;
   let loupeNotified = false;
   let startClientX = 0;
@@ -323,6 +325,36 @@ export function createDartboard({ container, onDart, onInteractionStart, onLoupe
     const x = ((clientX - rect.left) / rect.width) * SIZE;
     const y = ((clientY - rect.top) / rect.height) * SIZE;
     return { x, y };
+  }
+
+  function getZoneClientPoint(code) {
+    const center = ZONE_CENTERS.get(code);
+    if (!center) return null;
+    const rect = svg.getBoundingClientRect();
+    if (!rect.width || !rect.height) return null;
+    return {
+      x: rect.left + (center.x / SIZE) * rect.width,
+      y: rect.top + (center.y / SIZE) * rect.height
+    };
+  }
+
+  function flashZone(code, tier = 1) {
+    const paths = ZONE_PATHS.get(code);
+    if (!paths || !fxLayer) return;
+    if (fxTimer) {
+      clearTimeout(fxTimer);
+      fxTimer = null;
+    }
+    const cls = tier >= 3
+      ? 'db-zone-flash db-zone-flash--max'
+      : tier === 2
+        ? 'db-zone-flash db-zone-flash--double'
+        : 'db-zone-flash';
+    fxLayer.innerHTML = paths.map((d) => `<path class="${cls}" d="${d}" fill-rule="evenodd"/>`).join('');
+    fxTimer = window.setTimeout(() => {
+      fxLayer.innerHTML = '';
+      fxTimer = null;
+    }, 880);
   }
 
   function updateLoupe(clientX, clientY, svgPt) {
@@ -467,6 +499,10 @@ export function createDartboard({ container, onDart, onInteractionStart, onLoupe
 
   function destroy() {
     hideLoupe();
+    if (fxTimer) {
+      clearTimeout(fxTimer);
+      fxTimer = null;
+    }
     wrap.removeEventListener('pointerdown', handlePointerDown);
     wrap.removeEventListener('pointermove', handlePointerMove);
     wrap.removeEventListener('pointerup', handlePointerUp);
@@ -476,7 +512,7 @@ export function createDartboard({ container, onDart, onInteractionStart, onLoupe
     loupe.remove();
   }
 
-  return { update, destroy, element: wrap };
+  return { update, destroy, getZoneClientPoint, flashZone, element: wrap };
 }
 
 /* ---------- Heatmap SVG statique ---------- */
