@@ -299,17 +299,17 @@
 
 /* Boucle de la fléchette dans le triple 20 (cycle de 5 s synchronisé) */
 .home-hero__logo.is-animated .hero-dart {
-  animation: heroDartLoop 5s cubic-bezier(0.16, 0.92, 0.28, 1) infinite both;
+  animation: heroDartLoop 2.5s cubic-bezier(0.16, 0.92, 0.28, 1) infinite both;
 }
 
 .home-hero__logo.is-animated .hero-impact-ring {
   transform-box: fill-box;
   transform-origin: center;
-  animation: heroRingLoop 5s ease-out infinite both;
+  animation: heroRingLoop 2.5s ease-out infinite both;
 }
 
 .home-hero__logo.is-animated .hero-impact-glow {
-  animation: heroGlowLoop 5s ease-out infinite both;
+  animation: heroGlowLoop 2.5s ease-out infinite both;
 }
 
 .home-cta-group {
