@@ -872,5 +872,30 @@
 
 /* Libellé compact (ex. "0 (S20)" en Double-In) */
 .dart-slot.is-compact {
+
+/* ==========================================================================
+   PATCH v1.2 — Micro-animation au changement de joueur
+   ========================================================================== */
+
+.active-card.is-switching {
+  animation: playerSwitch 220ms var(--ease);
+}
+
+@keyframes playerSwitch {
+  0% {
+    transform: translateX(8px);
+    box-shadow: var(--shadow-sm), 0 0 0 3px color-mix(in srgb, var(--player-color, var(--accent)) 45%, transparent);
+  }
+  100% {
+    transform: translateX(0);
+    box-shadow: var(--shadow-sm), inset 0 0 0 1px color-mix(in srgb, var(--player-color, var(--accent)) 18%, transparent);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .active-card.is-switching {
+    animation: none;
+  }
+}
   font-size: 0.76rem;
 }
