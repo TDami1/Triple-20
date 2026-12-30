@@ -479,7 +479,8 @@ export function renderSetupScreen(container, props) {
                 `<span class="roster-item__order tabular">${idx + 1}</span>` +
                 `<span class="avatar avatar--sm" style="--player-color:${escapeHTML(p.color)}">${escapeHTML(p.emoji)}</span>` +
                 `<div class="roster-item__info">` +
-                  `<div class="roster-item__name truncate">${escapeHTML(p.name)}${p.isGuest ? ' <span class="text-xs text-faint">(invité)</span>' : ''}</div>` +
+                  `<div class="roster-item__name truncate">${escapeHTML(p.name)}</div>` +
+                  (p.isGuest && !/^invit[ée]/i.test(p.name) ? `<div class="text-xs text-faint">Invité</div>` : '') +
                 `</div>` +
                 (isTeams
                   ? `<button type="button" class="roster-item__team" style="--team-color:${tColor};" data-cycle-team="${idx}" title="Changer d’équipe">Éq. ${tIdx + 1}</button>`
