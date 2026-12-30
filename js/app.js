@@ -87,7 +87,7 @@ import {
   getModeById
 } from './modes/registry.js';
 
-const APP_VERSION = '2.1.0';
+const APP_VERSION = '2.1.2';
 const LOUPE_HINT_KEY = 'triple20_loupe_hint_seen_v1';
 
 /* ---------- État global UI ---------- */
