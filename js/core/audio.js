@@ -130,6 +130,21 @@ export function playSound(kind) {
       playTone(ctx, { freq: 880, type: 'sine', start: 0.065, duration: 0.18, gain: 0.18 });
       break;
 
+    case 't20':
+      playThud(ctx, { pitch: 232, filterFreq: 1350, gain: 0.36 });
+      playTone(ctx, { freq: 587.33, type: 'triangle', start: 0.015, duration: 0.14, gain: 0.15 });
+      playTone(ctx, { freq: 880, type: 'triangle', start: 0.06, duration: 0.18, gain: 0.17 });
+      playTone(ctx, { freq: 1174.66, type: 'sine', start: 0.105, duration: 0.24, gain: 0.17 });
+      break;
+
+    case 't20Double':
+      playThud(ctx, { pitch: 242, filterFreq: 1450, gain: 0.36 });
+      playTone(ctx, { freq: 659.25, type: 'triangle', start: 0.015, duration: 0.14, gain: 0.16 });
+      playTone(ctx, { freq: 987.77, type: 'triangle', start: 0.055, duration: 0.17, gain: 0.17 });
+      playTone(ctx, { freq: 1318.5, type: 'sine', start: 0.095, duration: 0.22, gain: 0.18 });
+      playTone(ctx, { freq: 1567.98, type: 'sine', start: 0.14, duration: 0.26, gain: 0.14 });
+      break;
+
     case 'bull':
       playThud(ctx, { pitch: 210, filterFreq: 1050, gain: 0.34 });
       playTone(ctx, { freq: 523.25, type: 'triangle', start: 0.02, duration: 0.16, gain: 0.18 });
@@ -155,8 +170,20 @@ export function playSound(kind) {
       break;
 
     case 'max180':
-      [523.25, 659.25, 783.99, 1046.5, 1318.5].forEach((freq, i) => {
-        playTone(ctx, { freq, type: 'triangle', start: i * 0.06, duration: 0.28, gain: 0.18 });
+      playThud(ctx, { pitch: 248, filterFreq: 1500, gain: 0.36 });
+      // Arpège brillant
+      [523.25, 659.25, 783.99, 1046.5, 1318.5, 1567.98].forEach((freq, i) => {
+        playTone(ctx, {
+          freq,
+          type: i < 3 ? 'triangle' : 'sine',
+          start: 0.02 + i * 0.052,
+          duration: i === 5 ? 0.42 : 0.24,
+          gain: i === 5 ? 0.16 : 0.17
+        });
+      });
+      // Accord final chaleureux
+      [523.25, 783.99, 1046.5].forEach((freq) => {
+        playTone(ctx, { freq, type: 'triangle', start: 0.28, duration: 0.52, gain: 0.12 });
       });
       break;
 
@@ -201,6 +228,9 @@ export function vibrate(kind = 'tap') {
       case 'tap': navigator.vibrate(10); break;
       case 'double': navigator.vibrate([12, 24, 14]); break;
       case 'triple': navigator.vibrate([16, 22, 20]); break;
+      case 't20': navigator.vibrate([18, 22, 24, 18, 28]); break;
+      case 't20Double': navigator.vibrate([20, 20, 26, 20, 34]); break;
+      case 'max180': navigator.vibrate([24, 24, 30, 24, 42, 24, 65]); break;
       case 'bull': navigator.vibrate([18, 20, 26]); break;
       case 'miss': navigator.vibrate(6); break;
       case 'bust': navigator.vibrate([35, 30, 50]); break;
