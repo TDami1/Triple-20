@@ -93,7 +93,7 @@ import {
 } from './modes/registry.js';
 
 // Version de repli (la source de vérité est APP_VERSION dans sw.js)
-const FALLBACK_VERSION = '2.3.0';
+const FALLBACK_VERSION = '2.4.0';
 const LOUPE_HINT_KEY = 'triple20_loupe_hint_seen_v1';
 
 const CHECKOUT_MODES = new Set(['x01', 'gotcha', 'game121', 'catch40', 'routine']);
@@ -114,7 +114,9 @@ let profilesUI = {
   activeTab: 'profiles',
   selectedProfileId: null,
   selectedModeId: null,
-  heatmapScope: 'all'
+  heatmapScope: 'all',
+  heatmapMode: 'zones',
+  precisionFocus: 'auto'
 };
 
 let wakeLockSentinel = null;
@@ -134,6 +136,21 @@ let historyPopPending = false;
 let historyPopTimer = null;
 
 const SCREENS = ['home', 'modes', 'training', 'setup', 'game', 'profiles', 'settings'];
+
+function isPrecisionEnabled() {
+  return settings.precisionHeatmapEnabled !== false;
+}
+
+function resetProfilesUI() {
+  profilesUI = {
+    activeTab: 'profiles',
+    selectedProfileId: null,
+    selectedModeId: null,
+    heatmapScope: 'all',
+    heatmapMode: 'zones',
+    precisionFocus: 'auto'
+  };
+}
 
 function ensureTrainingScreen() {
   let el = document.getElementById('screen-training');
@@ -714,6 +731,9 @@ function renderProfiles() {
     selectedProfileId: profilesUI.selectedProfileId,
     selectedModeId: profilesUI.selectedModeId,
     heatmapScope: profilesUI.heatmapScope,
+    heatmapMode: profilesUI.heatmapMode,
+    precisionFocus: profilesUI.precisionFocus,
+    precisionEnabled: isPrecisionEnabled(),
     onChangeState: (patch) => {
       profilesUI = { ...profilesUI, ...patch };
       renderProfiles();
@@ -723,7 +743,13 @@ function renderProfiles() {
         defaultColor: PLAYER_COLORS[profiles.length % PLAYER_COLORS.length],
         onSave: (data) => {
           const created = createProfile(data);
-          profilesUI = { ...profilesUI, activeTab: 'profiles', selectedProfileId: created.id, selectedModeId: null };
+          profilesUI = {
+            ...profilesUI,
+            activeTab: 'profiles',
+            selectedProfileId: created.id,
+            selectedModeId: null,
+            precisionFocus: 'auto'
+          };
           showToast(`Profil ${created.name} créé.`, 'success');
           renderProfiles();
         }
@@ -753,6 +779,7 @@ function renderProfiles() {
           deleteProfile(profileId);
           if (profilesUI.selectedProfileId === profileId) {
             profilesUI.selectedProfileId = null;
+            profilesUI.precisionFocus = 'auto';
           }
           if (trainingProfileId === profileId) {
             trainingProfileId = null;
@@ -769,7 +796,8 @@ function renderProfiles() {
         summary: entry,
         mode: getModeById(entry.modeId),
         title: isTrainingMode(entry.modeId) ? 'Détails de la séance' : 'Détails de la partie',
-        isLive: false
+        isLive: false,
+        precisionEnabled: isPrecisionEnabled()
       });
     },
     onDeleteHistoryEntry: (matchId) => {
@@ -839,7 +867,7 @@ function renderSettings() {
           clearMatch();
           applySettings(loadSettings());
           trainingProfileId = null;
-          profilesUI = { activeTab: 'profiles', selectedProfileId: null, selectedModeId: null, heatmapScope: 'all' };
+          resetProfilesUI();
           showToast('Données importées avec succès !', 'success');
           renderSettings();
         }
@@ -859,7 +887,7 @@ function renderSettings() {
           setupDraft = null;
           settingsSection = null;
           trainingProfileId = null;
-          profilesUI = { activeTab: 'profiles', selectedProfileId: null, selectedModeId: null, heatmapScope: 'all' };
+          resetProfilesUI();
           showToast('Application réinitialisée.', 'info');
           navigate('home');
         }
@@ -1350,7 +1378,8 @@ function renderGame() {
   gameShell.dartboard.update({
     ...boardState,
     hitCounts,
-    locked: match.turn.locked
+    locked: match.turn.locked,
+    capturePrecision: isPrecisionEnabled()
   });
   gameShell.keypad.update({
     suggested: boardState.suggested || [],
@@ -1574,6 +1603,7 @@ function completeAndShowEnd(mode, summary, matchSnapshot) {
   openEndMatchModal({
     summary,
     mode,
+    precisionEnabled: isPrecisionEnabled(),
     onHome: () => {
       stopSpeech();
       clearMatch();
@@ -1648,7 +1678,8 @@ function openLiveStats() {
     summary: buildMatchSummary(mode, match),
     mode,
     title: 'Statistiques en cours',
-    isLive: true
+    isLive: true,
+    precisionEnabled: isPrecisionEnabled()
   });
 }
 
