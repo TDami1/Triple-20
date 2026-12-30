@@ -3,8 +3,6 @@
    ========================================================================== */
 
 import {
-  UI_THEMES,
-  BOARD_THEMES,
   PLAYER_COLORS,
   PLAYER_EMOJIS
 } from '../core/storage.js';
@@ -337,119 +335,71 @@ export function openGameDrawer({
   pushOverlay({ id, element: backdrop, dismissible: true });
 }
 
-/* ---------- Paramètres rapides en jeu ---------- */
+/* ---------- Paramètres rapides en jeu (allégés) ---------- */
 export function openQuickSettingsModal({ settings, activePlayer, showCheckoutOption = false, onChangeSettings, onToggleCheckoutAssist }) {
   const id = 'quick-settings';
   const current = { ...settings };
   let checkoutOn = activePlayer ? activePlayer.checkoutAssist !== false : true;
+  const volPct = Math.round((current.soundVolume ?? 0.7) * 100);
+
+  const toggleRow = (key, label, checked) =>
+    `<div class="option-row">` +
+      `<div class="option-head">` +
+        `<span class="option-label">${escapeHTML(label)}</span>` +
+        `<label class="switch"><input type="checkbox" data-toggle="${key}" ${checked ? 'checked' : ''}/><span class="switch__track"></span></label>` +
+      `</div>` +
+    `</div>`;
+
+  const bodyHTML =
+    `<div>` +
+      toggleRow('soundEnabled', 'Bruitages', current.soundEnabled) +
+      `<div class="option-row">` +
+        `<div class="option-head"><span class="option-label text-sm text-muted">Volume</span><span class="text-xs fw-bold tabular" id="qs-vol-val">${volPct}%</span></div>` +
+        `<input type="range" class="range" min="0" max="100" step="5" value="${volPct}" data-range="soundVolume"/>` +
+      `</div>` +
+      (supportsSpeech() ? toggleRow('voiceEnabled', 'Annonce vocale', current.voiceEnabled) : '') +
+      (supportsHaptics() ? toggleRow('hapticsEnabled', 'Vibrations', current.hapticsEnabled) : '') +
+      (showCheckoutOption && activePlayer
+        ? toggleRow('checkoutAssist', `Aide checkout (${activePlayer.name})`, checkoutOn)
+        : '') +
+    `</div>`;
 
   const backdrop = createModalBackdrop({
     title: 'Paramètres rapides',
-    bodyHTML: '',
+    bodyHTML,
     footerHTML: `<button type="button" class="btn btn--primary btn--block" data-close>Fermer</button>`,
     dismissible: true
   });
 
   const body = backdrop.querySelector('.modal__body');
 
-  function render() {
-    const toggleRow = (key, label, checked, disabled = false) =>
-      `<div class="option-row">` +
-        `<div class="option-head">` +
-          `<span class="option-label">${escapeHTML(label)}</span>` +
-          `<label class="switch"><input type="checkbox" data-toggle="${key}" ${checked ? 'checked' : ''} ${disabled ? 'disabled' : ''}/><span class="switch__track"></span></label>` +
-        `</div>` +
-      `</div>`;
-
-    body.innerHTML =
-      `<div class="stack-md">` +
-        `<div>` +
-          toggleRow('soundEnabled', 'Bruitages', current.soundEnabled) +
-          `<div class="option-row">` +
-            `<div class="option-head"><span class="option-label text-sm text-muted">Volume</span><span class="text-xs fw-bold tabular" id="qs-vol-val">${Math.round((current.soundVolume ?? 0.7) * 100)}%</span></div>` +
-            `<input type="range" class="range" min="0" max="100" step="5" value="${Math.round((current.soundVolume ?? 0.7) * 100)}" data-range="soundVolume"/>` +
-          `</div>` +
-          (supportsHaptics() ? toggleRow('hapticsEnabled', 'Vibrations', current.hapticsEnabled) : '') +
-          (supportsSpeech() ? toggleRow('voiceEnabled', 'Annonce vocale', current.voiceEnabled) : '') +
-          toggleRow('animationsEnabled', 'Animations', current.animationsEnabled) +
-          toggleRow('wakeLockEnabled', 'Garder l’écran allumé', current.wakeLockEnabled) +
-          (showCheckoutOption && activePlayer
-            ? toggleRow('checkoutAssist', `Aide checkout (${activePlayer.name})`, checkoutOn)
-            : '') +
-        `</div>` +
-        `<div class="stack-xs">` +
-          `<div class="section-title" style="margin-bottom:4px;">Thème d’interface</div>` +
-          `<div class="theme-grid">` +
-            UI_THEMES.map((t) =>
-              `<button type="button" class="theme-card${current.theme === t.id ? ' is-active' : ''}" data-theme-id="${t.id}">` +
-                `<div class="theme-preview" style="background:${t.bg};"><span class="theme-preview__dot" style="background:${t.surface};"></span><span class="theme-preview__dot" style="background:${t.accent};"></span></div>` +
-                `<span class="theme-card__name">${escapeHTML(t.label)}</span>` +
-              `</button>`
-            ).join('') +
-          `</div>` +
-        `</div>` +
-        `<div class="stack-xs">` +
-          `<div class="section-title" style="margin-bottom:4px;">Cible</div>` +
-          `<div class="theme-grid theme-grid--3">` +
-            BOARD_THEMES.map((b) =>
-              `<button type="button" class="theme-card${current.boardTheme === b.id ? ' is-active' : ''}" data-board-id="${b.id}">` +
-                `<div class="theme-preview" style="background:${b.colors[0]};justify-content:center;gap:4px;">` +
-                  b.colors.slice(1).map((c) => `<span class="theme-preview__dot" style="width:10px;height:10px;background:${c};"></span>`).join('') +
-                `</div>` +
-                `<span class="theme-card__name">${escapeHTML(b.label)}</span>` +
-              `</button>`
-            ).join('') +
-          `</div>` +
-        `</div>` +
-      `</div>`;
-  }
-
   body.addEventListener('change', (e) => {
     const toggle = e.target.closest('[data-toggle]');
-    if (toggle) {
-      const key = toggle.dataset.toggle;
-      if (key === 'checkoutAssist') {
-        checkoutOn = toggle.checked;
-        onToggleCheckoutAssist?.(checkoutOn);
-      } else {
-        current[key] = toggle.checked;
-        onChangeSettings?.({ [key]: toggle.checked });
-      }
+    if (!toggle) return;
+    const key = toggle.dataset.toggle;
+    if (key === 'checkoutAssist') {
+      checkoutOn = toggle.checked;
+      onToggleCheckoutAssist?.(checkoutOn);
+    } else {
+      current[key] = toggle.checked;
+      onChangeSettings?.({ [key]: toggle.checked });
     }
   });
 
   body.addEventListener('input', (e) => {
     const range = e.target.closest('[data-range="soundVolume"]');
-    if (range) {
-      const val = Number(range.value) / 100;
-      current.soundVolume = val;
-      const lbl = body.querySelector('#qs-vol-val');
-      if (lbl) lbl.textContent = `${range.value}%`;
-      onChangeSettings?.({ soundVolume: val });
-    }
-  });
-
-  body.addEventListener('click', (e) => {
-    const tBtn = e.target.closest('[data-theme-id]');
-    if (tBtn) {
-      current.theme = tBtn.dataset.themeId;
-      onChangeSettings?.({ theme: current.theme });
-      render();
-      return;
-    }
-    const bBtn = e.target.closest('[data-board-id]');
-    if (bBtn) {
-      current.boardTheme = bBtn.dataset.boardId;
-      onChangeSettings?.({ boardTheme: current.boardTheme });
-      render();
-    }
+    if (!range) return;
+    const val = Number(range.value) / 100;
+    current.soundVolume = val;
+    const lbl = body.querySelector('#qs-vol-val');
+    if (lbl) lbl.textContent = `${range.value}%`;
+    onChangeSettings?.({ soundVolume: val });
   });
 
   backdrop.querySelectorAll('[data-close]').forEach((btn) => {
     btn.addEventListener('click', () => closeOverlay(id));
   });
 
-  render();
   pushOverlay({ id, element: backdrop, dismissible: true });
 }
 
