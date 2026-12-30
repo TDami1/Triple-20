@@ -49,7 +49,12 @@ const ICON_PATHS = {
   smartphone: '<rect x="6" y="2" width="12" height="20" rx="2"/><line x1="12" y1="18" x2="12.01" y2="18"/>',
   palette: '<circle cx="13.5" cy="6.5" r="0.8" fill="currentColor"/><circle cx="17.5" cy="10.5" r="0.8" fill="currentColor"/><circle cx="8.5" cy="7.5" r="0.8" fill="currentColor"/><circle cx="6.5" cy="12.5" r="0.8" fill="currentColor"/><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.93 0 1.65-.75 1.65-1.69 0-.44-.18-.84-.44-1.12-.29-.29-.44-.65-.44-1.13a1.64 1.64 0 0 1 1.67-1.67h2c3.05 0 5.56-2.5 5.56-5.55C21.97 6.01 17.46 2 12 2z"/>',
   sun: '<circle cx="12" cy="12" r="4.5"/><line x1="12" y1="2" x2="12" y2="4"/><line x1="12" y1="20" x2="12" y2="22"/><line x1="4.93" y1="4.93" x2="6.34" y2="6.34"/><line x1="17.66" y1="17.66" x2="19.07" y2="19.07"/><line x1="2" y1="12" x2="4" y2="12"/><line x1="20" y1="12" x2="22" y2="12"/><line x1="4.93" y1="19.07" x2="6.34" y2="17.66"/><line x1="17.66" y1="6.34" x2="19.07" y2="4.93"/>',
-  database: '<ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"/><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"/>'
+  database: '<ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"/><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"/>',
+  dumbbell: '<path d="M6.5 6.5l11 11"/><path d="M21 21l-1-1"/><path d="M3 3l1 1"/><path d="M18 22l4-4"/><path d="M2 6l4-4"/><path d="M3 10l7-7"/><path d="M14 21l7-7"/>',
+  award: '<circle cx="12" cy="8" r="6"/><path d="M15.477 12.89L17 22l-5-3-5 3 1.523-9.11"/>',
+  flame: '<path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.072-2.143-.224-4.054 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.153.433-2.294 1-3a2.5 2.5 0 0 0 2.5 2.5z"/>',
+  clock: '<circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15.5 14"/>',
+  listChecks: '<path d="M10 6h10"/><path d="M10 12h10"/><path d="M10 18h10"/><polyline points="3 6 4.5 7.5 7 4.5"/><polyline points="3 12 4.5 13.5 7 10.5"/><polyline points="3 18 4.5 19.5 7 16.5"/>'
 };
 
 export function icon(name, size = 18) {
@@ -189,7 +194,7 @@ export function getCricketMarkSVG(marks) {
   return `<svg class="cricket-cell__mark" viewBox="0 0 24 24" aria-hidden="true">${body}</svg>`;
 }
 
-/* ---------- Mini-visuels SVG des 15 modes ---------- */
+/* ---------- Mini-visuels SVG des 19 modes ---------- */
 function miniBoardBase(extra = '') {
   return (
     `<svg viewBox="0 0 120 80" aria-hidden="true">` +
@@ -260,6 +265,52 @@ export function getModeVisualSVG(modeId) {
         <circle cx="60" cy="40" r="30" fill="var(--bg-surface)" stroke="var(--border-strong)" stroke-width="2"/>
         <circle cx="60" cy="40" r="30" fill="none" stroke="var(--success)" stroke-width="4" stroke-dasharray="135 190" transform="rotate(-90 60 40)"/>
         <text x="60" y="45" text-anchor="middle" font-size="18" font-weight="900" fill="var(--text-primary)">100</text>
+      </svg>`;
+
+    case 'game121':
+      return `<svg viewBox="0 0 120 80" aria-hidden="true">
+        <rect x="14" y="14" width="92" height="52" rx="12" fill="var(--bg-surface)" stroke="var(--info)" stroke-width="2"/>
+        <text x="53" y="48" text-anchor="middle" font-size="25" font-weight="900" fill="var(--text-primary)" font-family="var(--font-sans)">121</text>
+        <g stroke="var(--success)" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" fill="none">
+          <line x1="88" y1="47" x2="88" y2="27"/>
+          <polyline points="82 33 88 27 94 33"/>
+        </g>
+        <text x="88" y="58" text-anchor="middle" font-size="9" font-weight="800" fill="var(--success)" font-family="var(--font-sans)">+1</text>
+      </svg>`;
+
+    case 'catch40':
+      return `<svg viewBox="0 0 120 80" aria-hidden="true">
+        <rect x="14" y="14" width="92" height="52" rx="12" fill="var(--bg-surface)" stroke="var(--border-strong)" stroke-width="2"/>
+        <text x="60" y="34" text-anchor="middle" font-size="11.5" font-weight="800" fill="var(--text-muted)" font-family="var(--font-sans)">61 → 100</text>
+        <rect x="23" y="42" width="22" height="16" rx="5" fill="var(--accent-soft)" stroke="var(--accent)" stroke-width="1.4"/>
+        <text x="34" y="53.5" text-anchor="middle" font-size="9" font-weight="900" fill="var(--accent)" font-family="var(--font-sans)">3pt</text>
+        <rect x="49" y="42" width="22" height="16" rx="5" fill="var(--warning-soft)" stroke="var(--warning)" stroke-width="1.4"/>
+        <text x="60" y="53.5" text-anchor="middle" font-size="9" font-weight="900" fill="var(--warning)" font-family="var(--font-sans)">2pt</text>
+        <rect x="75" y="42" width="22" height="16" rx="5" fill="var(--bg-surface-3)" stroke="var(--border-strong)" stroke-width="1.4"/>
+        <text x="86" y="53.5" text-anchor="middle" font-size="9" font-weight="900" fill="var(--text-secondary)" font-family="var(--font-sans)">1pt</text>
+      </svg>`;
+
+    case 'jdc':
+      return `<svg viewBox="0 0 120 80" aria-hidden="true">
+        <rect x="16" y="14" width="88" height="52" rx="12" fill="var(--bg-surface)" stroke="var(--warning)" stroke-width="2"/>
+        <text x="60" y="41" text-anchor="middle" font-size="22" font-weight="900" letter-spacing="1" fill="var(--text-primary)" font-family="var(--font-sans)">JDC</text>
+        <rect x="24" y="50" width="12" height="6" rx="3" fill="#e2e8f0"/>
+        <rect x="39" y="50" width="12" height="6" rx="3" fill="#22c55e"/>
+        <rect x="54" y="50" width="12" height="6" rx="3" fill="#f43f5e"/>
+        <rect x="69" y="50" width="12" height="6" rx="3" fill="#38bdf8"/>
+        <rect x="84" y="50" width="12" height="6" rx="3" fill="#0f172a" stroke="#64748b" stroke-width="1"/>
+      </svg>`;
+
+    case 'routine':
+      return `<svg viewBox="0 0 120 80" aria-hidden="true">
+        <line x1="30" y1="36" x2="90" y2="36" stroke="var(--border-strong)" stroke-width="3" stroke-linecap="round"/>
+        <circle cx="30" cy="36" r="11.5" fill="var(--warning)"/>
+        <text x="30" y="40" text-anchor="middle" font-size="11" font-weight="900" fill="#111318" font-family="var(--font-sans)">1</text>
+        <circle cx="60" cy="36" r="11.5" fill="var(--info)"/>
+        <text x="60" y="40" text-anchor="middle" font-size="11" font-weight="900" fill="#111318" font-family="var(--font-sans)">2</text>
+        <circle cx="90" cy="36" r="11.5" fill="var(--success)"/>
+        <text x="90" y="40" text-anchor="middle" font-size="11" font-weight="900" fill="#111318" font-family="var(--font-sans)">3</text>
+        <text x="60" y="63" text-anchor="middle" font-size="9.5" font-weight="800" fill="var(--text-muted)" font-family="var(--font-sans)">3 ÉTAPES</text>
       </svg>`;
 
     case 'shanghai':
